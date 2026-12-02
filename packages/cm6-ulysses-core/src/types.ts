@@ -18,7 +18,7 @@ export interface TypewriterConfig {
   };
   /**
    * Perceptual animation duration factor in ms: duration = factor * sqrt(|deltaY|).
-   * Directly extracted from Ulysses arm64: 0.015s * sqrt(|deltaY|) = 15ms * sqrt(|deltaY|).
+   * Default 15ms * sqrt(|deltaY|) keeps single-line steps crisp and multi-line jumps smooth.
    */
   sqrtDurationFactorMs: number;
   /** Safety cap on huge jumps (e.g. Cmd+End on 50,000px doc) */
@@ -82,7 +82,7 @@ export interface SmartEditingConfig {
 
 export interface HangingOutdentConfig {
   enabled: boolean;
-  /** Left margin reserve in ch units (Ulysses: 8 * nWidth) */
+  /** Left margin reserve in ch units for hanging syntax markers (default: 8) */
   outdentWidthCh: number;
   /** Show subtle muted heading markers in left margin for inactive lines (useful in Obsidian Live Preview) */
   showInactiveHeadingMarkers: boolean;

@@ -1,11 +1,11 @@
 {
   "name": "writer-workspace",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "build": "pnpm -r build",
-    "lint": "pnpm --filter ulysses-feel lint",
+    "lint": "./packages/obsidian-ulysses-feel/node_modules/.bin/eslint -c packages/obsidian-ulysses-feel/eslint.config.mjs manifest.json LICENSE packages/obsidian-ulysses-feel/src packages/cm6-ulysses-core/src",
     "test": "pnpm --filter @writer/cm6-ulysses-core test",
     "typecheck": "pnpm -r typecheck",
     "build:obsidian": "pnpm --filter @writer/cm6-ulysses-core build && pnpm --filter ulysses-feel build",

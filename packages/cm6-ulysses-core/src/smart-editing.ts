@@ -82,7 +82,7 @@ function getLineContentStartOffset(lineText: string): number {
 }
 
 /**
- * Ulysses performInsertTab:
+ * Context-aware Tab indentation:
  * - Inside code block with empty selection: return false (insert literal \t).
  * - Outside code block (prose, lists, blockquotes): indent the full line(s) at column 0
  *   from ANY cursor column, never splitting a sentence with a stray tab!
@@ -128,7 +128,7 @@ export function smartTabCommand(
 }
 
 /**
- * Ulysses performInsertBacktab:
+ * Context-aware Shift+Tab outdentation:
  * Always outdents selected line(s) cleanly while preserving relative cursor position.
  */
 export function smartBacktabCommand(
@@ -186,7 +186,7 @@ function computeOutdentLength(lineText: string, indentUnit: string): number {
 
 /**
  * Compute atomic renumbering changes for subsequent contiguous sibling ordered list items
- * at the exact same indentation level (mirroring Ulysses autoupdateItemizedGroupingsStartingFromIndex:).
+ * at the exact same indentation level.
  */
 export function buildOrderedListRenumberChanges(
   state: EditorState,
@@ -242,7 +242,7 @@ export function buildOrderedListRenumberChanges(
 }
 
 /**
- * Ulysses performInsertNewline:
+ * Smart Enter continuation:
  * - Continues unordered, ordered (with live renumbering!), task lists, and blockquotes.
  * - Exits empty list item cleanly (outdents if nested, strips marker if top-level) and renumbers!
  */
@@ -401,7 +401,7 @@ function exitOrOutdentEmptyListItem(
 }
 
 /**
- * Ulysses performMoveToBeginningOfLineWithProposedLocation (Smart Home):
+ * Smart Home navigation:
  * Toggles between content start (after #, -, 1., >) and column 0.
  */
 export function smartHomeCommand(
@@ -436,7 +436,7 @@ const POTENTIAL_TAG_PREFIX_RE = /(?:^|\s)(?:-{1,3}|'{1,2}|`{1,2}|\+{1,2}|:{1,2}|
 
 /**
  * Guard against OS smart dash (`--` -> `—`) and smart quotes (`''` -> `”`) inside code blocks
- * or when typing potential markdown tags (Ulysses ULString(TextChecking)).
+ * or when typing potential markdown syntax triggers.
  */
 function potentialMarkupGuardHandler(config: SmartEditingConfig): Extension {
   if (!config.protectPotentialMarkup) return [];

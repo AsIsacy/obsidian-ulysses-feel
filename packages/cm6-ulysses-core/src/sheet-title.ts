@@ -148,9 +148,8 @@ export function sanitizeFilenameFromTitle(title: string, maxLength = 42): string
   if (!title) return "";
 
   // Remove Obsidian-forbidden and OS-forbidden filename characters: \ / : * ? " < > | # ^ [ ]
-  let cleaned = title
+  let cleaned = stripControlChars(title)
     .replace(/[\\/:*?"<>|#^[\]]+/g, " ")
-    .replace(/[\u0000-\u001f\u007f]/g, "")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -185,6 +184,17 @@ export function formatSilentSheetPlaceholder(date = new Date()): string {
   const mm = pad(date.getMinutes());
   const ss = pad(date.getSeconds());
   return `UL-${y}${m}${d}-${hh}${mm}${ss}`;
+}
+
+function stripControlChars(str: string): string {
+  let out = "";
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code > 0x1f && code !== 0x7f) {
+      out += str[i];
+    }
+  }
+  return out;
 }
 
 function truncateCodePoints(str: string, maxLen: number): string {

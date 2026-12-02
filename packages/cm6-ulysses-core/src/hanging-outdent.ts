@@ -13,7 +13,7 @@ const QUOTE_PREFIX_RE = /^(\s*(?:>\s*)+)/;
 const outdentMeasureAnnotation = Annotation.define<boolean>();
 
 /**
- * Replicates Ulysses's optical hanging outdent (ULLayoutManager(Typesetting)):
+ * Optical hanging outdent for Markdown headings and blockquotes:
  * - Reserves an 8ch left margin for block syntax markers (`# `, `## `, `> `, etc.).
  * - Verifies in DOM whether the formatting prefix (`.cm-formatting-header` / `.cm-formatting-quote`)
  *   is actually rendered on each line, and ONLY then applies negative `text-indent` equal to its
@@ -130,7 +130,7 @@ export function hangingOutdentExtension(config: HangingOutdentConfig): Extension
               const hm = HEADING_PREFIX_RE.exec(line.text);
               if (hm) {
                 const hashes = hm[1]!;
-                const prefixStr = hm[0]!;
+                const prefixStr = hm[0];
                 const prefixLen = prefixStr.length;
                 const cacheKey = `h${hashes.length}:${prefixStr}`;
                 const measured =
@@ -235,7 +235,7 @@ export function hangingOutdentExtension(config: HangingOutdentConfig): Extension
 
                 const hm = HEADING_PREFIX_RE.exec(docLine.text);
                 if (hm) {
-                  cacheEntries.push([`h${hm[1]!.length}:${hm[0]!}`, width]);
+                  cacheEntries.push([`h${hm[1]!.length}:${hm[0]}`, width]);
                 } else {
                   const qm = QUOTE_PREFIX_RE.exec(docLine.text);
                   if (qm) cacheEntries.push([`q:${qm[1]!}`, width]);

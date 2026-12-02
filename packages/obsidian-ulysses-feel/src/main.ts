@@ -212,7 +212,7 @@ export default class UlyssesFeelPlugin extends Plugin {
     cls.toggle("ulysses-feel-distraction-free", s.distractionFreeCanvas);
 
     const style = activeDocument.body.style;
-    // Use root-relative `rch` (CSS Values 4, matching Ulysses `pageWidth * baseFont.nWidth`)
+    // Use root-relative `rch` (CSS Values 4, measuring against root character width)
     // instead of element-relative `ch`, so H1–H6 headings with different font sizes/weights
     // never compute different line widths or staircase under `margin: auto` centering!
     const measureVal =

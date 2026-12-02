@@ -1,6 +1,6 @@
 {
   "name": "@writer/cm6-ulysses-core",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Framework-agnostic CodeMirror 6 extensions replicating Ulysses typing ergonomics, perceptual typewriter scroll, focus mode, hanging outdent, and ghost auto-pairing.",
   "type": "module",
   "main": "./dist/index.js",

@@ -4,10 +4,10 @@ import type { BaselineHighlightConfig } from "./types.js";
 import { isNestedSubEditor } from "./dom-guards.js";
 
 /**
- * Replicates Ulysses's ULTextHighlightView:
+ * Slim capsule baseline indicator for the active line:
  * Instead of shading the entire active line box (which lowers text contrast),
  * draws a subtle capsule-rounded rule beneath the active line's baseline:
- *   height = fontSize / 6   (Ulysses highlightHeight)
+ *   height = fontSize / 6
  *   border-radius = height / 2
  *   alpha = 0.15 (Light) / 0.20 (Dark)
  *   smoothly fades out when editor loses focus.
@@ -23,7 +23,7 @@ export function baselineHighlightExtension(config: BaselineHighlightConfig): Ext
       };
 
       constructor(private readonly view: EditorView) {
-        this.el = document.createElement("div");
+        this.el = this.view.dom.ownerDocument.createElement("div");
         this.el.className = "ul-baseline-highlight";
         this.el.setAttribute("aria-hidden", "true");
         this.el.style.setProperty("--ul-hl-light-alpha", String(config.lightAlpha));
@@ -95,7 +95,8 @@ export function baselineHighlightExtension(config: BaselineHighlightConfig): Ext
             }
 
             // Font size of current line (fallback to computed content font size)
-            const computed = window.getComputedStyle(view.contentDOM);
+            const ownerDoc = view.dom.ownerDocument;
+            const computed = (ownerDoc.defaultView ?? window).getComputedStyle(view.contentDOM);
             const baseFontSize = parseFloat(computed.fontSize) || 16;
             const height = Math.max(2, Math.round((baseFontSize / config.heightDivisor) * 2) / 2);
 
@@ -108,9 +109,9 @@ export function baselineHighlightExtension(config: BaselineHighlightConfig): Ext
               columnRect.left - scrollerRect.left + scroller.scrollLeft;
             const columnWidth = columnRect.width;
 
-            // Detect dark theme via body class or background luminance
+            // Detect dark theme via body class or editor class
             const isDark =
-              document.body.classList.contains("theme-dark") ||
+              ownerDoc.body.classList.contains("theme-dark") ||
               view.dom.classList.contains("cm-dark");
 
             return {

@@ -119,8 +119,8 @@ class GhostSyntaxWidget extends WidgetType {
     );
   }
 
-  override toDOM(): HTMLElement {
-    const span = document.createElement("span");
+  override toDOM(view: EditorView): HTMLElement {
+    const span = view.dom.ownerDocument.createElement("span");
     span.className = this.className;
     // Zero-width U+2060 Word Joiner keeps opening delimiters attached to the following word
     // and closing delimiters attached to the preceding word, matching real inline wrapping!

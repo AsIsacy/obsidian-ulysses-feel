@@ -1,8 +1,11 @@
+import { copyFileSync } from "node:fs";
+import path from "node:path";
 import esbuild from "esbuild";
 import process from "process";
 import builtins from "builtin-modules";
 
 const prod = process.argv[2] === "production";
+const rootMainPath = path.resolve(import.meta.dirname, "../../main.js");
 
 const context = await esbuild.context({
   entryPoints: ["src/main.ts"],
@@ -34,6 +37,7 @@ const context = await esbuild.context({
 
 if (prod) {
   await context.rebuild();
+  copyFileSync("main.js", rootMainPath);
   process.exit(0);
 } else {
   await context.watch();

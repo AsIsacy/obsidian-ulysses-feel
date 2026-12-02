@@ -22,3 +22,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - name: Verify root and package release files stay in sync
+        run: |
+          cmp -s manifest.json packages/obsidian-ulysses-feel/manifest.json
+          cmp -s versions.json packages/obsidian-ulysses-feel/versions.json
+          cmp -s styles.css packages/obsidian-ulysses-feel/styles.css
+          cmp -s main.js packages/obsidian-ulysses-feel/main.js

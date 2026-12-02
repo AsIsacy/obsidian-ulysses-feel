@@ -110,7 +110,7 @@ function segmentSentences(text: string, locale?: string): TextSegment[] {
 }
 
 /**
- * Replicates ULFocusModeRenderingModifier:
+ * Focus mode text dimming extension:
  * - Supports Line (visual wrapped line aware), Sentence, and Paragraph focus.
  * - Dims unfocused text to opacity 0.20 (configurable) + optional desaturation.
  * - Only decorates visible ranges for smooth performance on long documents.

@@ -25,7 +25,7 @@ export function ulyssesBaseTheme(config: UlyssesCoreConfig): Extension {
       paddingBottom: "var(--ul-overscroll-bottom, 55vh) !important",
     },
 
-    // Ulysses ULTextHighlightView: slim capsule rule beneath active line baseline
+    // Slim capsule rule beneath active line baseline
     ".ul-baseline-highlight": {
       position: "absolute",
       top: "0",
@@ -44,7 +44,7 @@ export function ulyssesBaseTheme(config: UlyssesCoreConfig): Extension {
       opacity: "var(--ul-hl-dark-alpha, 0.20)",
     },
 
-    // Ulysses ULFocusModeRenderingModifier: 0.20 opacity + subtle desaturation
+    // Focus mode dimming: 0.20 opacity + subtle desaturation
     ".ul-focus-dimmed": {
       opacity: "var(--ul-focus-dim-opacity, 0.20)",
       transition: "opacity 140ms ease-out",
@@ -53,7 +53,7 @@ export function ulyssesBaseTheme(config: UlyssesCoreConfig): Extension {
       filter: "saturate(0.25)",
     },
 
-    // Ulysses Hanging Outdent (ULLayoutManager outdentTags)
+    // Optical hanging outdent for headings and blockquotes
     "&.ul-outdent-enabled .cm-line.ul-outdent-live-prefix": {
       textIndent: "var(--ul-line-outdent, 0)",
     },

@@ -37,7 +37,7 @@ function createTestView(doc: string, cursor = 0, extra: Parameters<typeof Editor
   return new EditorView({ state, parent });
 }
 
-describe("Typewriter perceptual scroll math (Ulysses exact formulas)", () => {
+describe("Typewriter perceptual scroll math (square-root distance curve)", () => {
   it("computes duration = 15 * sqrt(|deltaY|) matching 0.015s * sqrt(|Δy|)", () => {
     expect(computeSqrtScrollDurationMs(0)).toBe(0);
     // 1 line (~28px) -> ~79.37ms
@@ -143,7 +143,7 @@ describe("Focus Mode range computation (Line / Sentence / Paragraph)", () => {
   });
 });
 
-describe("Ghost Auto-Pairing (Ulysses ULTextActor dual-range & undo isolation)", () => {
+describe("Ghost Auto-Pairing (dual-range state & undo isolation)", () => {
   const cfg = DEFAULT_ULYSSES_CONFIG.ghostAutoPair;
 
   it("inserts closing tag with isolated undo so 1x Cmd+Z undoes ONLY the closing tag", () => {

@@ -5,10 +5,10 @@ import type { TypewriterConfig, TypewriterScrollMode } from "./types.js";
 import { isNestedSubEditor } from "./dom-guards.js";
 
 /**
- * Compute Ulysses perceptual typewriter scroll animation duration:
+ * Compute perceptual typewriter scroll animation duration:
  *   duration = factorMs * sqrt(|deltaY|)
- * Reverse-engineered from ULSheetContainerView(TypewriterMode):
- *   0.015s * sqrt(|deltaY|) = 15ms * sqrt(|deltaY|)
+ * Using a square-root distance curve (default 15ms * sqrt(|deltaY|)) keeps short
+ * line steps snappy while smoothing larger vertical jumps.
  */
 export function computeSqrtScrollDurationMs(
   deltaY: number,
@@ -21,7 +21,7 @@ export function computeSqrtScrollDurationMs(
 }
 
 /**
- * Snap scroll coordinate to physical backing-store pixels (equivalent to convertSizeToBacking).
+ * Snap scroll coordinate to physical backing-store pixels to prevent subpixel blur.
  */
 export function snapToDevicePixel(value: number, dpr = 1): number {
   const scale = dpr > 0 ? dpr : 1;
@@ -84,7 +84,7 @@ export function computeTypewriterTargetScrollTop(params: {
   return snapToDevicePixel(clamped, dpr);
 }
 
-/** Cubic ease-in-ease-out matching kCAMediaTimingFunctionEaseInEaseOut */
+/** Smooth cubic ease-in-ease-out curve for typewriter scroll transitions */
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
@@ -149,8 +149,8 @@ export function typewriterExtension(config: TypewriterConfig): Extension {
         if (isNestedSubEditor(this.view)) return;
         this.cancelAnimation();
 
-        // In Fixed modes, replicate Ulysses managedScrolling_scrollWheel:
-        // wheel moves caret up/down line-by-line instead of fighting the anchor.
+        // In Fixed modes, wheel scrolling moves the caret up/down line-by-line
+        // instead of fighting the vertical focal anchor.
         if (config.wheelMovesCaretInFixed && isFixedMode(config.mode)) {
           if (Math.abs(event.deltaY) < 0.5) return;
           // Ignore pinch-zoom or horizontal scroll

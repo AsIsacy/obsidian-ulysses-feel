@@ -1,6 +1,8 @@
 node_modules/
 dist/
 *.tsbuildinfo
+/main.js
+/main.js.map
 packages/obsidian-ulysses-feel/main.js
 packages/obsidian-ulysses-feel/main.js.map
 .DS_Store

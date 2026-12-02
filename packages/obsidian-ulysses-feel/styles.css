@@ -16,7 +16,7 @@ body.ulysses-feel-enabled.ulysses-feel-typography .markdown-preview-view {
   --line-height: var(--ul-prose-line-height, 1.6);
 }
 
-/* Inverse heading leading (Ulysses ULThemeFontScale: lineSpacingFactor = 1 / fontSizeFactor) */
+/* Inverse heading leading (tighter line-height for larger heading scales) */
 body.ulysses-feel-enabled.ulysses-feel-typography .markdown-source-view.mod-cm6 .HyperMD-header-1 {
   line-height: 1.25;
 }
@@ -27,7 +27,7 @@ body.ulysses-feel-enabled.ulysses-feel-typography .markdown-source-view.mod-cm6 
   line-height: 1.38;
 }
 
-/* Code block line-height cap (Ulysses _fixedLineSpacing: min(prose, 1.2)) */
+/* Code block line-height cap (min(prose, 1.2)) */
 body.ulysses-feel-enabled.ulysses-feel-typography .markdown-source-view.mod-cm6 .HyperMD-codeblock {
   line-height: var(--ul-code-line-height, 1.2);
 }
@@ -160,7 +160,7 @@ body.ulysses-feel-enabled.ulysses-feel-outdent .markdown-source-view.mod-cm6 > .
   left: -3.8em;
 }
 
-/* --- 3. Three-Channel Muted Syntax Atoms (Ulysses Theme.xml philosophy) --- */
+/* --- 3. Three-Channel Muted Syntax Atoms --- */
 body.ulysses-feel-enabled .markdown-source-view.mod-cm6 > .cm-editor.ul-muted-syntax .cm-formatting-header,
 body.ulysses-feel-enabled .markdown-source-view.mod-cm6 > .cm-editor.ul-muted-syntax .cm-formatting-strong,
 body.ulysses-feel-enabled .markdown-source-view.mod-cm6 > .cm-editor.ul-muted-syntax .cm-formatting-em,

@@ -18,15 +18,15 @@ export interface UlyssesFeelSettings {
   typewriterOverscrollPadding: boolean;
   typewriterWheelMovesCaretInFixed: boolean;
 
-  // Baseline capsule highlight (ULTextHighlightView)
+  // Baseline capsule highlight
   baselineHighlightEnabled: boolean;
 
-  // Focus mode (ULFocusModeRenderingModifier)
+  // Focus mode
   focusMode: FocusModeKind;
   focusUnfocusedOpacity: number;
   focusDesaturate: boolean;
 
-  // Ghost Auto-Pairing (ULTextActor)
+  // Ghost auto-pairing
   ghostAutoPairEnabled: boolean;
   ghostIsolateUndo: boolean;
 

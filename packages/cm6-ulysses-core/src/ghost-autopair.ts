@@ -12,9 +12,10 @@ import type { GhostAutoPairConfig } from "./types.js";
 import { isInsideCodeBlock } from "./smart-editing.js";
 
 /**
- * Dual-range ghost auto-pairing state mirroring Ulysses's ULTextActor:
- *   _autoMatchedRange  = [matchedFrom, insertedFrom)
- *   _autoInsertedRange = [insertedFrom, insertedTo)
+ * Dual-range ghost auto-pairing state tracking the typed opening/body span
+ * separately from the auto-inserted closing delimiter span:
+ *   matched span  = [matchedFrom, insertedFrom)
+ *   inserted span = [insertedFrom, insertedTo)
  */
 export interface GhostPairState {
   matchedFrom: number;
@@ -65,7 +66,7 @@ export const ghostPairField = StateField.define<GhostPairState | null>({
       return null;
     }
 
-    // checkSelectionOutsideAutoMatchedRange: commit ghost once selection leaves union range
+    // Commit ghost state once selection leaves the active paired range
     const sel = tr.newSelection.main;
     if (sel.from < matchedFrom || sel.to > insertedTo) {
       return null;
@@ -303,7 +304,7 @@ export function handleGhostInput(
 }
 
 /**
- * Paired backspace (Ulysses performDeleteBackward -> discardAutomaticInsertion):
+ * Paired backspace for active ghost pairs:
  * - In *|* -> deletes both * and * cleanly
  * - In **|** -> downgrades smoothly to *|* if 1-char pair exists, else deletes closing pair
  */
@@ -374,7 +375,7 @@ export function ghostAutoPairExtension(config: GhostAutoPairConfig): Extension {
         },
       ]),
     ),
-    // Ensure non-edit transactions that move cursor outside autoMatchedRange commit cleanly
+    // Ensure non-edit transactions that move cursor outside the paired range commit cleanly
     EditorView.updateListener.of((update) => {
       if (update.transactions.some((t: Transaction) => t.effects.length > 0)) return;
     }),
