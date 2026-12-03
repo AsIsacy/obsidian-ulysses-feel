@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -40,6 +42,13 @@ jobs:
           cmp -s versions.json packages/obsidian-ulysses-feel/versions.json
           cmp -s styles.css packages/obsidian-ulysses-feel/styles.css
           cmp -s main.js packages/obsidian-ulysses-feel/main.js
+      - name: Attest Obsidian plugin build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
       - name: Create GitHub Release with Obsidian plugin artifacts
         uses: softprops/action-gh-release@v2
         with:

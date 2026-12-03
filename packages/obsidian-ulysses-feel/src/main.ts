@@ -59,6 +59,13 @@ export default class UlyssesFeelPlugin extends Plugin {
     });
 
     this.applyBodyStyling();
+    this.app.workspace.onLayoutReady(() => this.syncLeftRibbonState());
+    this.registerEvent(
+      this.app.workspace.on("layout-change", () => this.syncLeftRibbonState()),
+    );
+    this.registerEvent(
+      this.app.workspace.on("resize", () => this.syncLeftRibbonState()),
+    );
     this.setupStatusBar();
     this.registerCommands();
     this.addSettingTab(new UlyssesFeelSettingTab(this.app, this));
@@ -79,6 +86,7 @@ export default class UlyssesFeelPlugin extends Plugin {
       "ulysses-feel-hide-inline-title",
       "ulysses-feel-hide-scrollbars",
       "ulysses-feel-hide-collapsed-ribbon",
+      "ulysses-feel-left-collapsed",
       "ulysses-feel-distraction-free",
     );
     const style = activeDocument.body.style;
@@ -210,6 +218,7 @@ export default class UlyssesFeelPlugin extends Plugin {
     cls.toggle("ulysses-feel-hide-scrollbars", s.hideScrollbars);
     cls.toggle("ulysses-feel-hide-collapsed-ribbon", s.hideRibbonWhenCollapsed);
     cls.toggle("ulysses-feel-distraction-free", s.distractionFreeCanvas);
+    this.syncLeftRibbonState();
 
     const style = activeDocument.body.style;
     // Use root-relative `rch` (CSS Values 4, measuring against root character width)
@@ -224,6 +233,14 @@ export default class UlyssesFeelPlugin extends Plugin {
     style.setProperty("--ul-code-line-height", String(s.codeLineHeight));
     style.setProperty("--ul-outdent-width", `${s.outdentWidthCh}ch`);
     style.setProperty("--ul-inactive-pane-opacity", String(s.inactivePaneOpacity));
+  }
+
+  private syncLeftRibbonState(): void {
+    const collapsed = this.app.workspace.leftSplit?.collapsed === true;
+    activeDocument.body.classList.toggle(
+      "ulysses-feel-left-collapsed",
+      this.settings.hideRibbonWhenCollapsed && collapsed,
+    );
   }
 
   private setupStatusBar(): void {

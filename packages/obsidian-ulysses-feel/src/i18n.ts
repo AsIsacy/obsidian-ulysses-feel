@@ -1,4 +1,4 @@
-import { getLanguage, moment, requireApiVersion } from "obsidian";
+import { getLanguage } from "obsidian";
 
 export type SupportedLocale = "en" | "zh";
 
@@ -356,13 +356,10 @@ const ZH: Record<I18nKey, string> = {
 };
 
 /**
- * Detect current Obsidian UI language using official APIs
- * (`getLanguage()` on 1.8.7+, falling back cleanly to `moment.locale()` on 1.6.6–1.8.6).
+ * Detect current Obsidian UI language using the official `getLanguage()` API (1.8.7+).
  */
 export function getActiveLocale(): SupportedLocale {
-  const raw = (
-    requireApiVersion("1.8.7") ? getLanguage() : moment.locale()
-  ).toLowerCase();
+  const raw = getLanguage().toLowerCase();
   if (raw.startsWith("zh")) return "zh";
   return "en";
 }

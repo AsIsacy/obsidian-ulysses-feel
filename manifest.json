@@ -1,8 +1,8 @@
 {
   "id": "ulysses-feel",
   "name": "Ulysses Feel",
-  "version": "1.0.0",
-  "minAppVersion": "1.6.6",
+  "version": "1.0.1",
+  "minAppVersion": "1.8.7",
   "description": "Out-of-the-box Ulysses writing experience: zero-jump Live Preview syntax, perceptual typewriter scrolling, focus mode, undo-safe ghost auto-pairing, titleless sheets, and a Sheet List sidebar.",
   "author": "AsIsacy",
   "authorUrl": "https://github.com/AsIsacy",
