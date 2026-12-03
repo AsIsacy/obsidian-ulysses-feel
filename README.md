@@ -4,7 +4,27 @@
 
 **One-plugin, out-of-the-box Ulysses writing experience for Obsidian** — built on a **zero-dependency portable CodeMirror 6 core** (`@writer/cm6-ulysses-core`) and a **100% non-invasive Obsidian adapter**.
 
-Install this single plugin to bring Ulysses's calm, rock-steady writing ergonomics straight into Obsidian's Default Theme (Light & Dark) as well as Minimal and other community themes — no fragile plugin stacks, no monkey-patching, and zero residue when disabled.
+Install this single plugin to bring Ulysses's calm, rock-steady writing ergonomics straight into Obsidian's Default Theme (Light & Dark) as well as Minimal and other community themes — no fragile plugin stacks, no monkey-patching, zero residue when disabled, and **no IME pre-edit (Marked Text / Composition) line-height jumping** during CJK typing.
+
+---
+
+## Screenshots
+
+### Light Theme — Sheet List Sidebar, Hanging Outdent & Zero-Jump Live Preview
+
+![Ulysses Feel — English Light Theme](./screenshots/01-en-hero-light.png)
+
+![Ulysses Feel — Chinese Light Theme with Auto-Localized UI & CJK Typography](./screenshots/02-zh-hero-light.png)
+
+### Dark Theme — Distraction-Free Canvas & Sentence Focus Mode
+
+![Ulysses Feel — English Dark Focus Mode](./screenshots/03-en-focus-dark.png)
+
+![Ulysses Feel — Chinese Dark Sentence Focus Mode](./screenshots/04-zh-focus-dark.png)
+
+### Split Panes — Inactive Pane Dimming, Ghost Auto-Pairing & Code Leading Cap
+
+![Ulysses Feel — Split Panes & Keyboard Craft](./screenshots/05-en-split-craft-light.png)
 
 ---
 
@@ -27,8 +47,8 @@ Install this single plugin to bring Ulysses's calm, rock-steady writing ergonomi
 
 ## Installation
 
-### From Obsidian Community Plugins
-Search for **Ulysses Feel** in **Settings → Community plugins → Browse** (once approved in the Community Directory).
+### From Obsidian Community Plugins (Recommended)
+Search for **Ulysses Feel** in **Settings → Community plugins → Browse**, or open the [Obsidian Community Directory listing](https://community.obsidian.md/plugins/ulysses-feel).
 
 ### From GitHub Releases
 1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/AsIsacy/obsidian-ulysses-feel/releases).

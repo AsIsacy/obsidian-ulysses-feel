@@ -4,7 +4,27 @@
 
 **开箱即用的 Obsidian × Ulysses 写作体验插件** —— 基于**零 Obsidian 依赖的可迁移 CodeMirror 6 核心**（`@writer/cm6-ulysses-core`）与 **100% 非侵入官方标准适配层**构建。
 
-只需安装这一个插件，在 Obsidian 原生默认主题（浅色/深色）以及 Minimal 等社区主题下，即可一步获得 Ulysses 级别的无抖动输入手感、护颈打字机滚动、聚焦淡化、无标题开写与文稿摘要侧边栏——零私有 API Hack、不修改用户全局配置、卸载零残留。
+只需安装这一个插件，在 Obsidian 原生默认主题（浅色/深色）以及 Minimal 等社区主题下，即可一步获得 Ulysses 级别的无抖动输入手感、护颈打字机滚动、聚焦淡化、无标题开写与文稿摘要侧边栏——零私有 API Hack、不修改用户全局配置、卸载零残留，并且依托 CodeMirror 6 彻底告别 Ulysses 长期存在的**中文输入法预编辑状态（Marked Text / Composition）行高跳动**问题，是值得考虑的开源替代方案。
+
+---
+
+## 界面预览
+
+### 浅色主题 · 文稿列表侧边栏、悬挂外凸与零抖动行内语法
+
+![Ulysses Feel — 中文浅色主题（自动中文化侧边栏与光学排版）](./screenshots/02-zh-hero-light.png)
+
+![Ulysses Feel — 英文浅色主题](./screenshots/01-en-hero-light.png)
+
+### 深色主题 · 极简专注画布与当前句聚焦模式
+
+![Ulysses Feel — 中文深色当前句聚焦模式](./screenshots/04-zh-focus-dark.png)
+
+![Ulysses Feel — 英文深色当前句聚焦模式](./screenshots/03-en-focus-dark.png)
+
+### 分屏协作 · 非活动分屏降噪、幽灵自动配对与代码块行距封顶
+
+![Ulysses Feel — 分屏降噪与编辑手感](./screenshots/05-en-split-craft-light.png)
 
 ---
 
@@ -27,10 +47,10 @@
 
 ## 安装方式
 
-### 方式一：Obsidian 社区插件市场
-在 **设置 → 第三方插件 → 浏览** 中搜索 **Ulysses Feel** 安装（审核上架后生效）。
+### 方式一：Obsidian 社区插件市场（推荐）
+在 **设置 → 第三方插件 → 浏览** 中搜索 **Ulysses Feel** 一键安装，或直接访问 [Obsidian 官方插件页面](https://community.obsidian.md/plugins/ulysses-feel)。
 
-### 方式二：GitHub Release 手动安装（推荐）
+### 方式二：GitHub Release 手动安装
 1. 前往最新 [GitHub Release](https://github.com/AsIsacy/obsidian-ulysses-feel/releases) 下载 `main.js`、`manifest.json`、`styles.css` 三个文件。
 2. 放入你的库目录 `<你的库>/.obsidian/plugins/ulysses-feel/`。
 3. 重启或重载 Obsidian，在 **设置 → 第三方插件** 中启用 **Ulysses Feel**。
