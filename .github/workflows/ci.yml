@@ -28,3 +28,38 @@ jobs:
           cmp -s versions.json packages/obsidian-ulysses-feel/versions.json
           cmp -s styles.css packages/obsidian-ulysses-feel/styles.css
           cmp -s main.js packages/obsidian-ulysses-feel/main.js
+
+  e2e-obsidian:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Cache Obsidian binaries
+        uses: actions/cache@v4
+        with:
+          path: .obsidian-cache
+          key: obsidian-cache-${{ matrix.os }}-latest-v1
+      - name: Run Obsidian E2E tests (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb herbstluftwm
+          Xvfb :99 -screen 0 1440x900x24 >/dev/null 2>&1 &
+          sleep 1
+          DISPLAY=:99 herbstluftwm >/dev/null 2>&1 &
+          DISPLAY=:99 pnpm test:e2e
+      - name: Run Obsidian E2E tests (Windows)
+        if: runner.os == 'Windows'
+        run: pnpm test:e2e
