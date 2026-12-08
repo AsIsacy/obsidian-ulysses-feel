@@ -1,4 +1,8 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import {
+  App,
+  PluginSettingTab,
+  type SettingDefinitionItem,
+} from "obsidian";
 import type {
   FocusModeKind,
   TypewriterScrollMode,
@@ -125,6 +129,343 @@ export const DEFAULT_SETTINGS: UlyssesFeelSettings = {
   showStatusBar: true,
 };
 
+const VALID_TYPEWRITER_MODES = new Set<TypewriterScrollMode>([
+  "off",
+  "variable",
+  "top",
+  "middle",
+  "bottom",
+]);
+
+const VALID_FOCUS_MODES = new Set<FocusModeKind>([
+  "off",
+  "line",
+  "sentence",
+  "paragraph",
+]);
+
+const BAND_MIN_GAP = 0.05;
+
+function readBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function clampNumber(
+  value: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+  integer = false,
+): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback;
+  }
+  const normalized = integer ? Math.round(value) : value;
+  return Math.min(max, Math.max(min, normalized));
+}
+
+function readTypewriterMode(
+  value: unknown,
+  fallback: TypewriterScrollMode,
+): TypewriterScrollMode {
+  return typeof value === "string" &&
+    VALID_TYPEWRITER_MODES.has(value as TypewriterScrollMode)
+    ? (value as TypewriterScrollMode)
+    : fallback;
+}
+
+function readFocusMode(
+  value: unknown,
+  fallback: FocusModeKind,
+): FocusModeKind {
+  return typeof value === "string" &&
+    VALID_FOCUS_MODES.has(value as FocusModeKind)
+    ? (value as FocusModeKind)
+    : fallback;
+}
+
+/**
+ * Validate and clamp untrusted persisted settings (e.g. data.json) into a
+ * safe UlyssesFeelSettings object with all invariants enforced.
+ */
+export function sanitizeSettings(raw: unknown): UlyssesFeelSettings {
+  const obj: Record<string, unknown> =
+    raw !== null && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  const typewriterMode = readTypewriterMode(
+    obj.typewriterMode,
+    DEFAULT_SETTINGS.typewriterMode,
+  );
+  const rawTypewriterEnabled = readBoolean(
+    obj.typewriterEnabled,
+    DEFAULT_SETTINGS.typewriterEnabled,
+  );
+  const typewriterEnabled =
+    typewriterMode === "off" ? false : rawTypewriterEnabled;
+
+  const typewriterBandBottom = clampNumber(
+    obj.typewriterBandBottom,
+    DEFAULT_SETTINGS.typewriterBandBottom,
+    0.45,
+    0.85,
+  );
+  const typewriterBandTop = Math.min(
+    clampNumber(
+      obj.typewriterBandTop,
+      DEFAULT_SETTINGS.typewriterBandTop,
+      0.1,
+      0.45,
+    ),
+    typewriterBandBottom - BAND_MIN_GAP,
+  );
+
+  return {
+    typewriterEnabled,
+    typewriterMode,
+    typewriterBandTop,
+    typewriterBandBottom,
+    typewriterVariableTopMargin: clampNumber(
+      obj.typewriterVariableTopMargin,
+      DEFAULT_SETTINGS.typewriterVariableTopMargin,
+      0.05,
+      0.5,
+    ),
+    typewriterAnimate: readBoolean(
+      obj.typewriterAnimate,
+      DEFAULT_SETTINGS.typewriterAnimate,
+    ),
+    typewriterSqrtFactorMs: clampNumber(
+      obj.typewriterSqrtFactorMs,
+      DEFAULT_SETTINGS.typewriterSqrtFactorMs,
+      0,
+      100,
+    ),
+    typewriterOverscrollPadding: readBoolean(
+      obj.typewriterOverscrollPadding,
+      DEFAULT_SETTINGS.typewriterOverscrollPadding,
+    ),
+    typewriterWheelMovesCaretInFixed: readBoolean(
+      obj.typewriterWheelMovesCaretInFixed,
+      DEFAULT_SETTINGS.typewriterWheelMovesCaretInFixed,
+    ),
+
+    baselineHighlightEnabled: readBoolean(
+      obj.baselineHighlightEnabled,
+      DEFAULT_SETTINGS.baselineHighlightEnabled,
+    ),
+
+    focusMode: readFocusMode(obj.focusMode, DEFAULT_SETTINGS.focusMode),
+    focusUnfocusedOpacity: clampNumber(
+      obj.focusUnfocusedOpacity,
+      DEFAULT_SETTINGS.focusUnfocusedOpacity,
+      0.1,
+      0.6,
+    ),
+    focusDesaturate: readBoolean(
+      obj.focusDesaturate,
+      DEFAULT_SETTINGS.focusDesaturate,
+    ),
+
+    ghostAutoPairEnabled: readBoolean(
+      obj.ghostAutoPairEnabled,
+      DEFAULT_SETTINGS.ghostAutoPairEnabled,
+    ),
+    ghostIsolateUndo: readBoolean(
+      obj.ghostIsolateUndo,
+      DEFAULT_SETTINGS.ghostIsolateUndo,
+    ),
+
+    contextAwareTab: readBoolean(
+      obj.contextAwareTab,
+      DEFAULT_SETTINGS.contextAwareTab,
+    ),
+    smartListContinuation: readBoolean(
+      obj.smartListContinuation,
+      DEFAULT_SETTINGS.smartListContinuation,
+    ),
+    autoRenumberOrderedLists: readBoolean(
+      obj.autoRenumberOrderedLists,
+      DEFAULT_SETTINGS.autoRenumberOrderedLists,
+    ),
+    smartHome: readBoolean(obj.smartHome, DEFAULT_SETTINGS.smartHome),
+    protectPotentialMarkup: readBoolean(
+      obj.protectPotentialMarkup,
+      DEFAULT_SETTINGS.protectPotentialMarkup,
+    ),
+
+    hangingOutdentEnabled: readBoolean(
+      obj.hangingOutdentEnabled,
+      DEFAULT_SETTINGS.hangingOutdentEnabled,
+    ),
+    outdentWidthCh: clampNumber(
+      obj.outdentWidthCh,
+      DEFAULT_SETTINGS.outdentWidthCh,
+      2,
+      20,
+    ),
+    showInactiveHeadingMarkers: readBoolean(
+      obj.showInactiveHeadingMarkers,
+      DEFAULT_SETTINGS.showInactiveHeadingMarkers,
+    ),
+    mutedSyntax: readBoolean(obj.mutedSyntax, DEFAULT_SETTINGS.mutedSyntax),
+    zeroJumpInlineSyntax: readBoolean(
+      obj.zeroJumpInlineSyntax,
+      DEFAULT_SETTINGS.zeroJumpInlineSyntax,
+    ),
+
+    typographyEnabled: readBoolean(
+      obj.typographyEnabled,
+      DEFAULT_SETTINGS.typographyEnabled,
+    ),
+    measureCh: clampNumber(
+      obj.measureCh,
+      DEFAULT_SETTINGS.measureCh,
+      48,
+      84,
+      true,
+    ),
+    proseLineHeight: clampNumber(
+      obj.proseLineHeight,
+      DEFAULT_SETTINGS.proseLineHeight,
+      1.0,
+      2.5,
+    ),
+    codeLineHeight: clampNumber(
+      obj.codeLineHeight,
+      DEFAULT_SETTINGS.codeLineHeight,
+      1.0,
+      2.0,
+    ),
+    normalizeXHeight: readBoolean(
+      obj.normalizeXHeight,
+      DEFAULT_SETTINGS.normalizeXHeight,
+    ),
+    ulyssesHeadingScale: readBoolean(
+      obj.ulyssesHeadingScale,
+      DEFAULT_SETTINGS.ulyssesHeadingScale,
+    ),
+    cjkOpticalSpacing: readBoolean(
+      obj.cjkOpticalSpacing,
+      DEFAULT_SETTINGS.cjkOpticalSpacing,
+    ),
+    dimInactivePanes: readBoolean(
+      obj.dimInactivePanes,
+      DEFAULT_SETTINGS.dimInactivePanes,
+    ),
+    inactivePaneOpacity: clampNumber(
+      obj.inactivePaneOpacity,
+      DEFAULT_SETTINGS.inactivePaneOpacity,
+      0.1,
+      1.0,
+    ),
+
+    hideInlineTitle: readBoolean(
+      obj.hideInlineTitle,
+      DEFAULT_SETTINGS.hideInlineTitle,
+    ),
+    hideScrollbars: readBoolean(
+      obj.hideScrollbars,
+      DEFAULT_SETTINGS.hideScrollbars,
+    ),
+    hideRibbonWhenCollapsed: readBoolean(
+      obj.hideRibbonWhenCollapsed,
+      DEFAULT_SETTINGS.hideRibbonWhenCollapsed,
+    ),
+    distractionFreeCanvas: readBoolean(
+      obj.distractionFreeCanvas,
+      DEFAULT_SETTINGS.distractionFreeCanvas,
+    ),
+
+    autoTitleUntitledSheets: readBoolean(
+      obj.autoTitleUntitledSheets,
+      DEFAULT_SETTINGS.autoTitleUntitledSheets,
+    ),
+    autoTitleDebounceMs: clampNumber(
+      obj.autoTitleDebounceMs,
+      DEFAULT_SETTINGS.autoTitleDebounceMs,
+      800,
+      5000,
+      true,
+    ),
+    autoTitleMaxLength: clampNumber(
+      obj.autoTitleMaxLength,
+      DEFAULT_SETTINGS.autoTitleMaxLength,
+      20,
+      80,
+      true,
+    ),
+    sheetListPreviewLines: clampNumber(
+      obj.sheetListPreviewLines,
+      DEFAULT_SETTINGS.sheetListPreviewLines,
+      1,
+      3,
+      true,
+    ),
+
+    showStatusBar: readBoolean(
+      obj.showStatusBar,
+      DEFAULT_SETTINGS.showStatusBar,
+    ),
+  };
+}
+
+type BooleanSettingKey =
+  | "typewriterAnimate"
+  | "typewriterOverscrollPadding"
+  | "typewriterWheelMovesCaretInFixed"
+  | "baselineHighlightEnabled"
+  | "ghostAutoPairEnabled"
+  | "contextAwareTab"
+  | "smartListContinuation"
+  | "smartHome"
+  | "protectPotentialMarkup"
+  | "hangingOutdentEnabled"
+  | "showInactiveHeadingMarkers"
+  | "zeroJumpInlineSyntax"
+  | "mutedSyntax"
+  | "typographyEnabled"
+  | "ulyssesHeadingScale"
+  | "cjkOpticalSpacing"
+  | "dimInactivePanes"
+  | "hideInlineTitle"
+  | "hideScrollbars"
+  | "hideRibbonWhenCollapsed"
+  | "distractionFreeCanvas"
+  | "autoTitleUntitledSheets"
+  | "showStatusBar";
+
+const SIMPLE_BOOLEAN_KEYS = new Set<string>([
+  "typewriterAnimate",
+  "typewriterOverscrollPadding",
+  "typewriterWheelMovesCaretInFixed",
+  "baselineHighlightEnabled",
+  "ghostAutoPairEnabled",
+  "contextAwareTab",
+  "smartListContinuation",
+  "smartHome",
+  "protectPotentialMarkup",
+  "hangingOutdentEnabled",
+  "showInactiveHeadingMarkers",
+  "zeroJumpInlineSyntax",
+  "mutedSyntax",
+  "typographyEnabled",
+  "ulyssesHeadingScale",
+  "cjkOpticalSpacing",
+  "dimInactivePanes",
+  "hideInlineTitle",
+  "hideScrollbars",
+  "hideRibbonWhenCollapsed",
+  "distractionFreeCanvas",
+  "autoTitleUntitledSheets",
+  "showStatusBar",
+]);
+
+function isSimpleBooleanKey(key: string): key is BooleanSettingKey {
+  return SIMPLE_BOOLEAN_KEYS.has(key);
+}
+
 export class UlyssesFeelSettingTab extends PluginSettingTab {
   constructor(
     app: App,
@@ -133,458 +474,582 @@ export class UlyssesFeelSettingTab extends PluginSettingTab {
     super(app, ulyssesPlugin);
   }
 
-  override display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
+  override getSettingDefinitions(): SettingDefinitionItem[] {
+    const isVariableMode = () =>
+      this.ulyssesPlugin.settings.typewriterMode === "variable";
 
-    // --- Section 1: Typewriter scrolling & baseline indicator ---
-    new Setting(containerEl).setName(t("secTypewriter")).setHeading();
+    return [
+      {
+        type: "group",
+        heading: t("secTypewriter"),
+        items: [
+          {
+            name: t("setTwEnableName"),
+            desc: t("setTwEnableDesc"),
+            control: {
+              type: "toggle",
+              key: "typewriterEnabled",
+              defaultValue: DEFAULT_SETTINGS.typewriterEnabled,
+            },
+          },
+          {
+            name: t("setTwModeName"),
+            desc: t("setTwModeDesc"),
+            control: {
+              type: "dropdown",
+              key: "typewriterMode",
+              defaultValue: DEFAULT_SETTINGS.typewriterMode,
+              options: {
+                variable: t("optTwVariable"),
+                middle: t("optTwMiddle"),
+                top: t("optTwTop"),
+                bottom: t("optTwBottom"),
+                off: t("optTwOff"),
+              },
+            },
+          },
+          {
+            name: t("setTwTopStartName"),
+            desc: t("setTwTopStartDesc"),
+            visible: isVariableMode,
+            control: {
+              type: "slider",
+              key: "typewriterVariableTopMargin",
+              min: 5,
+              max: 50,
+              step: 1,
+              defaultValue: Math.round(
+                DEFAULT_SETTINGS.typewriterVariableTopMargin * 100,
+              ),
+            },
+          },
+          {
+            name: t("setTwBandTopName"),
+            desc: t("setTwBandTopDesc"),
+            visible: isVariableMode,
+            control: {
+              type: "slider",
+              key: "typewriterBandTop",
+              min: 10,
+              max: 45,
+              step: 5,
+              defaultValue: Math.round(DEFAULT_SETTINGS.typewriterBandTop * 100),
+            },
+          },
+          {
+            name: t("setTwBandBottomName"),
+            desc: t("setTwBandBottomDesc"),
+            visible: isVariableMode,
+            control: {
+              type: "slider",
+              key: "typewriterBandBottom",
+              min: 45,
+              max: 85,
+              step: 5,
+              defaultValue: Math.round(
+                DEFAULT_SETTINGS.typewriterBandBottom * 100,
+              ),
+            },
+          },
+          {
+            name: t("setTwAnimateName"),
+            desc: t("setTwAnimateDesc"),
+            control: {
+              type: "toggle",
+              key: "typewriterAnimate",
+              defaultValue: DEFAULT_SETTINGS.typewriterAnimate,
+            },
+          },
+          {
+            name: t("setTwOverscrollName"),
+            desc: t("setTwOverscrollDesc"),
+            control: {
+              type: "toggle",
+              key: "typewriterOverscrollPadding",
+              defaultValue: DEFAULT_SETTINGS.typewriterOverscrollPadding,
+            },
+          },
+          {
+            name: t("setTwWheelName"),
+            desc: t("setTwWheelDesc"),
+            control: {
+              type: "toggle",
+              key: "typewriterWheelMovesCaretInFixed",
+              defaultValue: DEFAULT_SETTINGS.typewriterWheelMovesCaretInFixed,
+            },
+          },
+          {
+            name: t("setBaselineName"),
+            desc: t("setBaselineDesc"),
+            control: {
+              type: "toggle",
+              key: "baselineHighlightEnabled",
+              defaultValue: DEFAULT_SETTINGS.baselineHighlightEnabled,
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("secFocus"),
+        items: [
+          {
+            name: t("setFocusModeName"),
+            desc: t("setFocusModeDesc"),
+            control: {
+              type: "dropdown",
+              key: "focusMode",
+              defaultValue: DEFAULT_SETTINGS.focusMode,
+              options: {
+                off: t("optFocusOff"),
+                line: t("optFocusLine"),
+                sentence: t("optFocusSentence"),
+                paragraph: t("optFocusParagraph"),
+              },
+            },
+          },
+          {
+            name: t("setFocusOpacityName"),
+            desc: t("setFocusOpacityDesc"),
+            control: {
+              type: "slider",
+              key: "focusUnfocusedOpacity",
+              min: 0.1,
+              max: 0.6,
+              step: 0.05,
+              defaultValue: DEFAULT_SETTINGS.focusUnfocusedOpacity,
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("secTyping"),
+        items: [
+          {
+            name: t("setGhostPairName"),
+            desc: t("setGhostPairDesc"),
+            control: {
+              type: "toggle",
+              key: "ghostAutoPairEnabled",
+              defaultValue: DEFAULT_SETTINGS.ghostAutoPairEnabled,
+            },
+          },
+          {
+            name: t("setContextTabName"),
+            desc: t("setContextTabDesc"),
+            control: {
+              type: "toggle",
+              key: "contextAwareTab",
+              defaultValue: DEFAULT_SETTINGS.contextAwareTab,
+            },
+          },
+          {
+            name: t("setSmartListName"),
+            desc: t("setSmartListDesc"),
+            control: {
+              type: "toggle",
+              key: "smartListContinuation",
+              defaultValue: DEFAULT_SETTINGS.smartListContinuation,
+            },
+          },
+          {
+            name: t("setSmartHomeName"),
+            desc: t("setSmartHomeDesc"),
+            control: {
+              type: "toggle",
+              key: "smartHome",
+              defaultValue: DEFAULT_SETTINGS.smartHome,
+            },
+          },
+          {
+            name: t("setProtectMarkupName"),
+            desc: t("setProtectMarkupDesc"),
+            control: {
+              type: "toggle",
+              key: "protectPotentialMarkup",
+              defaultValue: DEFAULT_SETTINGS.protectPotentialMarkup,
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("secTypography"),
+        items: [
+          {
+            name: t("setOutdentName"),
+            desc: t("setOutdentDesc"),
+            control: {
+              type: "toggle",
+              key: "hangingOutdentEnabled",
+              defaultValue: DEFAULT_SETTINGS.hangingOutdentEnabled,
+            },
+          },
+          {
+            name: t("setInactiveMarkersName"),
+            desc: t("setInactiveMarkersDesc"),
+            control: {
+              type: "toggle",
+              key: "showInactiveHeadingMarkers",
+              defaultValue: DEFAULT_SETTINGS.showInactiveHeadingMarkers,
+            },
+          },
+          {
+            name: t("setZeroJumpName"),
+            desc: t("setZeroJumpDesc"),
+            control: {
+              type: "toggle",
+              key: "zeroJumpInlineSyntax",
+              defaultValue: DEFAULT_SETTINGS.zeroJumpInlineSyntax,
+            },
+          },
+          {
+            name: t("setMutedSyntaxName"),
+            desc: t("setMutedSyntaxDesc"),
+            control: {
+              type: "toggle",
+              key: "mutedSyntax",
+              defaultValue: DEFAULT_SETTINGS.mutedSyntax,
+            },
+          },
+          {
+            name: t("setTypographyName"),
+            desc: t("setTypographyDesc"),
+            control: {
+              type: "toggle",
+              key: "typographyEnabled",
+              defaultValue: DEFAULT_SETTINGS.typographyEnabled,
+            },
+          },
+          {
+            name: t("setMeasureName"),
+            desc: t("setMeasureDesc"),
+            control: {
+              type: "slider",
+              key: "measureCh",
+              min: 48,
+              max: 84,
+              step: 2,
+              defaultValue: DEFAULT_SETTINGS.measureCh,
+            },
+          },
+          {
+            name: t("setHeadingScaleName"),
+            desc: t("setHeadingScaleDesc"),
+            control: {
+              type: "toggle",
+              key: "ulyssesHeadingScale",
+              defaultValue: DEFAULT_SETTINGS.ulyssesHeadingScale,
+            },
+          },
+          {
+            name: t("setCjkSpacingName"),
+            desc: t("setCjkSpacingDesc"),
+            control: {
+              type: "toggle",
+              key: "cjkOpticalSpacing",
+              defaultValue: DEFAULT_SETTINGS.cjkOpticalSpacing,
+            },
+          },
+          {
+            name: t("setDimInactiveName"),
+            desc: t("setDimInactiveDesc"),
+            control: {
+              type: "toggle",
+              key: "dimInactivePanes",
+              defaultValue: DEFAULT_SETTINGS.dimInactivePanes,
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("secCanvas"),
+        items: [
+          {
+            name: t("setHideInlineTitleName"),
+            desc: t("setHideInlineTitleDesc"),
+            control: {
+              type: "toggle",
+              key: "hideInlineTitle",
+              defaultValue: DEFAULT_SETTINGS.hideInlineTitle,
+            },
+          },
+          {
+            name: t("setHideScrollbarsName"),
+            desc: t("setHideScrollbarsDesc"),
+            control: {
+              type: "toggle",
+              key: "hideScrollbars",
+              defaultValue: DEFAULT_SETTINGS.hideScrollbars,
+            },
+          },
+          {
+            name: t("setHideCollapsedRibbonName"),
+            desc: t("setHideCollapsedRibbonDesc"),
+            control: {
+              type: "toggle",
+              key: "hideRibbonWhenCollapsed",
+              defaultValue: DEFAULT_SETTINGS.hideRibbonWhenCollapsed,
+            },
+          },
+          {
+            name: t("setDistractionFreeName"),
+            desc: t("setDistractionFreeDesc"),
+            control: {
+              type: "toggle",
+              key: "distractionFreeCanvas",
+              defaultValue: DEFAULT_SETTINGS.distractionFreeCanvas,
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: t("secTitleless"),
+        items: [
+          {
+            name: t("setAutoTitleName"),
+            desc: t("setAutoTitleDesc"),
+            control: {
+              type: "toggle",
+              key: "autoTitleUntitledSheets",
+              defaultValue: DEFAULT_SETTINGS.autoTitleUntitledSheets,
+            },
+          },
+          {
+            name: t("setAutoTitleDelayName"),
+            desc: t("setAutoTitleDelayDesc"),
+            control: {
+              type: "slider",
+              key: "autoTitleDebounceMs",
+              min: 800,
+              max: 5000,
+              step: 200,
+              defaultValue: DEFAULT_SETTINGS.autoTitleDebounceMs,
+            },
+          },
+          {
+            name: t("setAutoTitleMaxLenName"),
+            desc: t("setAutoTitleMaxLenDesc"),
+            control: {
+              type: "slider",
+              key: "autoTitleMaxLength",
+              min: 20,
+              max: 80,
+              step: 2,
+              defaultValue: DEFAULT_SETTINGS.autoTitleMaxLength,
+            },
+          },
+          {
+            name: t("setPreviewLinesName"),
+            desc: t("setPreviewLinesDesc"),
+            control: {
+              type: "dropdown",
+              key: "sheetListPreviewLines",
+              defaultValue: String(DEFAULT_SETTINGS.sheetListPreviewLines),
+              options: {
+                "1": t("optPreview1"),
+                "2": t("optPreview2"),
+                "3": t("optPreview3"),
+              },
+            },
+          },
+          {
+            name: t("setStatusBarName"),
+            desc: t("setStatusBarDesc"),
+            control: {
+              type: "toggle",
+              key: "showStatusBar",
+              defaultValue: DEFAULT_SETTINGS.showStatusBar,
+            },
+          },
+        ],
+      },
+    ];
+  }
 
-    new Setting(containerEl)
-      .setName(t("setTwEnableName"))
-      .setDesc(t("setTwEnableDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.typewriterEnabled)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.typewriterEnabled = v;
-            await this.ulyssesPlugin.saveAndApply();
-            this.display();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setTwModeName"))
-      .setDesc(t("setTwModeDesc"))
-      .addDropdown((d) =>
-        d
-          .addOption("variable", t("optTwVariable"))
-          .addOption("middle", t("optTwMiddle"))
-          .addOption("top", t("optTwTop"))
-          .addOption("bottom", t("optTwBottom"))
-          .addOption("off", t("optTwOff"))
-          .setValue(this.ulyssesPlugin.settings.typewriterMode)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.typewriterMode = v as TypewriterScrollMode;
-            await this.ulyssesPlugin.saveAndApply();
-            this.display();
-          }),
-      );
-
-    if (this.ulyssesPlugin.settings.typewriterMode === "variable") {
-      new Setting(containerEl)
-        .setName(t("setTwTopStartName"))
-        .setDesc(t("setTwTopStartDesc"))
-        .addSlider((s) =>
-          s
-            .setLimits(5, 50, 1)
-            .setValue(Math.round(this.ulyssesPlugin.settings.typewriterVariableTopMargin * 100))
-            .onChange(async (v) => {
-              this.ulyssesPlugin.settings.typewriterVariableTopMargin = v / 100;
-              await this.ulyssesPlugin.saveAndApply();
-            }),
-        );
-
-      new Setting(containerEl)
-        .setName(t("setTwBandTopName"))
-        .setDesc(t("setTwBandTopDesc"))
-        .addSlider((s) =>
-          s
-            .setLimits(10, 45, 5)
-            .setValue(Math.round(this.ulyssesPlugin.settings.typewriterBandTop * 100))
-            .onChange(async (v) => {
-              this.ulyssesPlugin.settings.typewriterBandTop = Math.min(
-                v / 100,
-                this.ulyssesPlugin.settings.typewriterBandBottom - 0.05,
-              );
-              await this.ulyssesPlugin.saveAndApply();
-            }),
-        );
-
-      new Setting(containerEl)
-        .setName(t("setTwBandBottomName"))
-        .setDesc(t("setTwBandBottomDesc"))
-        .addSlider((s) =>
-          s
-            .setLimits(45, 85, 5)
-            .setValue(Math.round(this.ulyssesPlugin.settings.typewriterBandBottom * 100))
-            .onChange(async (v) => {
-              this.ulyssesPlugin.settings.typewriterBandBottom = Math.max(
-                v / 100,
-                this.ulyssesPlugin.settings.typewriterBandTop + 0.05,
-              );
-              await this.ulyssesPlugin.saveAndApply();
-            }),
-        );
+  override getControlValue(key: string): unknown {
+    const s = this.ulyssesPlugin.settings;
+    switch (key) {
+      case "typewriterVariableTopMargin":
+        return Math.round(s.typewriterVariableTopMargin * 100);
+      case "typewriterBandTop":
+        return Math.round(s.typewriterBandTop * 100);
+      case "typewriterBandBottom":
+        return Math.round(s.typewriterBandBottom * 100);
+      case "sheetListPreviewLines":
+        return String(s.sheetListPreviewLines);
+      case "typewriterEnabled":
+        return s.typewriterEnabled;
+      case "typewriterMode":
+        return s.typewriterMode;
+      case "focusMode":
+        return s.focusMode;
+      case "focusUnfocusedOpacity":
+        return s.focusUnfocusedOpacity;
+      case "measureCh":
+        return s.measureCh;
+      case "autoTitleDebounceMs":
+        return s.autoTitleDebounceMs;
+      case "autoTitleMaxLength":
+        return s.autoTitleMaxLength;
+      default:
+        return isSimpleBooleanKey(key) ? s[key] : undefined;
     }
+  }
 
-    new Setting(containerEl)
-      .setName(t("setTwAnimateName"))
-      .setDesc(t("setTwAnimateDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.typewriterAnimate)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.typewriterAnimate = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
+  override async setControlValue(key: string, value: unknown): Promise<void> {
+    const s = this.ulyssesPlugin.settings;
 
-    new Setting(containerEl)
-      .setName(t("setTwOverscrollName"))
-      .setDesc(t("setTwOverscrollDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.typewriterOverscrollPadding)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.typewriterOverscrollPadding = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
+    switch (key) {
+      case "typewriterEnabled": {
+        const nextEnabled = Boolean(value);
+        const prevMode = s.typewriterMode;
+        s.typewriterEnabled = nextEnabled;
+        if (nextEnabled && s.typewriterMode === "off") {
+          s.typewriterMode = "variable";
+        }
+        await this.ulyssesPlugin.saveAndApply();
+        if (s.typewriterMode !== prevMode) {
+          this.update();
+        } else {
+          this.refreshDomState();
+        }
+        return;
+      }
 
-    new Setting(containerEl)
-      .setName(t("setTwWheelName"))
-      .setDesc(t("setTwWheelDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.typewriterWheelMovesCaretInFixed)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.typewriterWheelMovesCaretInFixed = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
+      case "typewriterMode": {
+        const nextMode = readTypewriterMode(value, s.typewriterMode);
+        const prevEnabled = s.typewriterEnabled;
+        const prevWasVariable = s.typewriterMode === "variable";
+        s.typewriterMode = nextMode;
+        s.typewriterEnabled = nextMode !== "off";
+        await this.ulyssesPlugin.saveAndApply();
+        if (s.typewriterEnabled !== prevEnabled) {
+          this.update();
+        } else if ((nextMode === "variable") !== prevWasVariable) {
+          this.refreshDomState();
+        }
+        return;
+      }
 
-    new Setting(containerEl)
-      .setName(t("setBaselineName"))
-      .setDesc(t("setBaselineDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.baselineHighlightEnabled)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.baselineHighlightEnabled = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
+      case "typewriterVariableTopMargin": {
+        const pct = typeof value === "number" ? value : Number(value);
+        s.typewriterVariableTopMargin = clampNumber(
+          pct / 100,
+          s.typewriterVariableTopMargin,
+          0.05,
+          0.5,
+        );
+        await this.ulyssesPlugin.saveAndApply();
+        return;
+      }
 
-    // --- Section 2: Focus mode ---
-    new Setting(containerEl).setName(t("secFocus")).setHeading();
+      case "typewriterBandTop": {
+        const pct = typeof value === "number" ? value : Number(value);
+        const unclamped = clampNumber(pct / 100, s.typewriterBandTop, 0.1, 0.45);
+        const clamped = Math.min(unclamped, s.typewriterBandBottom - BAND_MIN_GAP);
+        s.typewriterBandTop = clamped;
+        await this.ulyssesPlugin.saveAndApply();
+        if (clamped !== unclamped) {
+          this.update();
+        }
+        return;
+      }
 
-    new Setting(containerEl)
-      .setName(t("setFocusModeName"))
-      .setDesc(t("setFocusModeDesc"))
-      .addDropdown((d) =>
-        d
-          .addOption("off", t("optFocusOff"))
-          .addOption("line", t("optFocusLine"))
-          .addOption("sentence", t("optFocusSentence"))
-          .addOption("paragraph", t("optFocusParagraph"))
-          .setValue(this.ulyssesPlugin.settings.focusMode)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.focusMode = v as FocusModeKind;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
+      case "typewriterBandBottom": {
+        const pct = typeof value === "number" ? value : Number(value);
+        const unclamped = clampNumber(
+          pct / 100,
+          s.typewriterBandBottom,
+          0.45,
+          0.85,
+        );
+        const clamped = Math.max(unclamped, s.typewriterBandTop + BAND_MIN_GAP);
+        s.typewriterBandBottom = clamped;
+        await this.ulyssesPlugin.saveAndApply();
+        if (clamped !== unclamped) {
+          this.update();
+        }
+        return;
+      }
 
-    new Setting(containerEl)
-      .setName(t("setFocusOpacityName"))
-      .setDesc(t("setFocusOpacityDesc"))
-      .addSlider((s) =>
-        s
-          .setLimits(0.1, 0.6, 0.05)
-          .setValue(this.ulyssesPlugin.settings.focusUnfocusedOpacity)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.focusUnfocusedOpacity = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
+      case "focusMode": {
+        s.focusMode = readFocusMode(value, s.focusMode);
+        await this.ulyssesPlugin.saveAndApply();
+        return;
+      }
 
-    // --- Section 3: Ghost auto-pairing & keyboard ergonomics ---
-    new Setting(containerEl).setName(t("secTyping")).setHeading();
+      case "focusUnfocusedOpacity": {
+        s.focusUnfocusedOpacity = clampNumber(
+          typeof value === "number" ? value : Number(value),
+          s.focusUnfocusedOpacity,
+          0.1,
+          0.6,
+        );
+        await this.ulyssesPlugin.saveAndApply();
+        return;
+      }
 
-    new Setting(containerEl)
-      .setName(t("setGhostPairName"))
-      .setDesc(t("setGhostPairDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.ghostAutoPairEnabled)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.ghostAutoPairEnabled = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
+      case "measureCh": {
+        s.measureCh = clampNumber(
+          typeof value === "number" ? value : Number(value),
+          s.measureCh,
+          48,
+          84,
+          true,
+        );
+        await this.ulyssesPlugin.saveAndApply();
+        return;
+      }
 
-    new Setting(containerEl)
-      .setName(t("setContextTabName"))
-      .setDesc(t("setContextTabDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.contextAwareTab)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.contextAwareTab = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
+      case "autoTitleDebounceMs": {
+        s.autoTitleDebounceMs = clampNumber(
+          typeof value === "number" ? value : Number(value),
+          s.autoTitleDebounceMs,
+          800,
+          5000,
+          true,
+        );
+        await this.ulyssesPlugin.saveAndApply();
+        return;
+      }
 
-    new Setting(containerEl)
-      .setName(t("setSmartListName"))
-      .setDesc(t("setSmartListDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.smartListContinuation)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.smartListContinuation = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
+      case "autoTitleMaxLength": {
+        s.autoTitleMaxLength = clampNumber(
+          typeof value === "number" ? value : Number(value),
+          s.autoTitleMaxLength,
+          20,
+          80,
+          true,
+        );
+        await this.ulyssesPlugin.saveAndApply();
+        return;
+      }
 
-    new Setting(containerEl)
-      .setName(t("setSmartHomeName"))
-      .setDesc(t("setSmartHomeDesc"))
-      .addToggle((toggle) =>
-        toggle.setValue(this.ulyssesPlugin.settings.smartHome).onChange(async (v) => {
-          this.ulyssesPlugin.settings.smartHome = v;
+      case "sheetListPreviewLines": {
+        const parsed =
+          typeof value === "number" ? value : parseInt(String(value), 10);
+        s.sheetListPreviewLines = clampNumber(
+          parsed,
+          s.sheetListPreviewLines,
+          1,
+          3,
+          true,
+        );
+        await this.ulyssesPlugin.saveAndApply();
+        this.ulyssesPlugin.refreshSheetLists();
+        return;
+      }
+
+      default: {
+        if (isSimpleBooleanKey(key)) {
+          s[key] = Boolean(value);
           await this.ulyssesPlugin.saveAndApply();
-        }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setProtectMarkupName"))
-      .setDesc(t("setProtectMarkupDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.protectPotentialMarkup)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.protectPotentialMarkup = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    // --- Section 4: Hanging outdent & optical typography ---
-    new Setting(containerEl).setName(t("secTypography")).setHeading();
-
-    new Setting(containerEl)
-      .setName(t("setOutdentName"))
-      .setDesc(t("setOutdentDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.hangingOutdentEnabled)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.hangingOutdentEnabled = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setInactiveMarkersName"))
-      .setDesc(t("setInactiveMarkersDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.showInactiveHeadingMarkers)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.showInactiveHeadingMarkers = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setZeroJumpName"))
-      .setDesc(t("setZeroJumpDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.zeroJumpInlineSyntax)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.zeroJumpInlineSyntax = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setMutedSyntaxName"))
-      .setDesc(t("setMutedSyntaxDesc"))
-      .addToggle((toggle) =>
-        toggle.setValue(this.ulyssesPlugin.settings.mutedSyntax).onChange(async (v) => {
-          this.ulyssesPlugin.settings.mutedSyntax = v;
-          await this.ulyssesPlugin.saveAndApply();
-        }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setTypographyName"))
-      .setDesc(t("setTypographyDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.typographyEnabled)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.typographyEnabled = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setMeasureName"))
-      .setDesc(t("setMeasureDesc"))
-      .addSlider((s) =>
-        s
-          .setLimits(48, 84, 2)
-          .setValue(this.ulyssesPlugin.settings.measureCh)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.measureCh = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setHeadingScaleName"))
-      .setDesc(t("setHeadingScaleDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.ulyssesHeadingScale)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.ulyssesHeadingScale = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setCjkSpacingName"))
-      .setDesc(t("setCjkSpacingDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.cjkOpticalSpacing)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.cjkOpticalSpacing = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setDimInactiveName"))
-      .setDesc(t("setDimInactiveDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.dimInactivePanes)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.dimInactivePanes = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    // --- Section 5: Standalone canvas ---
-    new Setting(containerEl).setName(t("secCanvas")).setHeading();
-
-    new Setting(containerEl)
-      .setName(t("setHideInlineTitleName"))
-      .setDesc(t("setHideInlineTitleDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.hideInlineTitle)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.hideInlineTitle = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setHideScrollbarsName"))
-      .setDesc(t("setHideScrollbarsDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.hideScrollbars)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.hideScrollbars = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setHideCollapsedRibbonName"))
-      .setDesc(t("setHideCollapsedRibbonDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.hideRibbonWhenCollapsed)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.hideRibbonWhenCollapsed = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setDistractionFreeName"))
-      .setDesc(t("setDistractionFreeDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.distractionFreeCanvas)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.distractionFreeCanvas = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    // --- Section 6: Titleless sheets & sheet list ---
-    new Setting(containerEl).setName(t("secTitleless")).setHeading();
-
-    new Setting(containerEl)
-      .setName(t("setAutoTitleName"))
-      .setDesc(t("setAutoTitleDesc"))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.ulyssesPlugin.settings.autoTitleUntitledSheets)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.autoTitleUntitledSheets = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setAutoTitleDelayName"))
-      .setDesc(t("setAutoTitleDelayDesc"))
-      .addSlider((s) =>
-        s
-          .setLimits(800, 5000, 200)
-          .setValue(this.ulyssesPlugin.settings.autoTitleDebounceMs)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.autoTitleDebounceMs = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setAutoTitleMaxLenName"))
-      .setDesc(t("setAutoTitleMaxLenDesc"))
-      .addSlider((s) =>
-        s
-          .setLimits(20, 80, 2)
-          .setValue(this.ulyssesPlugin.settings.autoTitleMaxLength)
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.autoTitleMaxLength = v;
-            await this.ulyssesPlugin.saveAndApply();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setPreviewLinesName"))
-      .setDesc(t("setPreviewLinesDesc"))
-      .addDropdown((d) =>
-        d
-          .addOption("1", t("optPreview1"))
-          .addOption("2", t("optPreview2"))
-          .addOption("3", t("optPreview3"))
-          .setValue(String(this.ulyssesPlugin.settings.sheetListPreviewLines))
-          .onChange(async (v) => {
-            this.ulyssesPlugin.settings.sheetListPreviewLines = parseInt(v, 10) || 2;
-            await this.ulyssesPlugin.saveAndApply();
-            this.ulyssesPlugin.refreshSheetLists();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("setStatusBarName"))
-      .setDesc(t("setStatusBarDesc"))
-      .addToggle((toggle) =>
-        toggle.setValue(this.ulyssesPlugin.settings.showStatusBar).onChange(async (v) => {
-          this.ulyssesPlugin.settings.showStatusBar = v;
-          await this.ulyssesPlugin.saveAndApply();
-        }),
-      );
+        }
+      }
+    }
   }
 }

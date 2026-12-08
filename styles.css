@@ -116,12 +116,10 @@ body.ulysses-feel-enabled.ulysses-feel-distraction-free .workspace-split.mod-roo
 }
 body.ulysses-feel-enabled.ulysses-feel-distraction-free .status-bar {
   opacity: 0;
-  pointer-events: none;
   transition: opacity 180ms ease-out;
 }
 body.ulysses-feel-enabled.ulysses-feel-distraction-free .status-bar:hover {
   opacity: 1;
-  pointer-events: auto;
 }
 
 /* --- 2. Hanging Outdent Margin Safety --- */
