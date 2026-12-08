@@ -12,6 +12,7 @@ export interface HiddenReplacementRange {
   from: number;
   to: number;
   text: string;
+  hasWidget?: boolean;
 }
 
 /**
@@ -93,10 +94,9 @@ export function collectHiddenInlineReplacements(
 
       for (const { from: visFrom, to: visTo } of view.visibleRanges) {
         set.between(visFrom, visTo, (a, b, val) => {
-          // Only inline (non-block), widget-less replacement hiding non-empty text
           if (a >= b || !val.point) return;
           const spec = val.spec as { widget?: unknown; block?: boolean } | undefined;
-          if (spec?.widget || spec?.block) return;
+          if (spec?.block) return;
 
           const key = `${a}:${b}`;
           if (seen.has(key)) return;
@@ -108,6 +108,7 @@ export function collectHiddenInlineReplacements(
             from: a,
             to: b,
             text: doc.sliceString(a, b),
+            hasWidget: Boolean(spec?.widget),
           });
         });
       }
@@ -225,6 +226,7 @@ export function zeroJumpInlineSyntaxExtension(
     let sig = "";
     for (let i = 0; i < hidden.length; i++) {
       const h = hidden[i]!;
+      if (h.hasWidget) continue;
       sig += `${h.from}:${h.to}:${h.text}|`;
     }
     const prev = cache.get(view);
@@ -235,6 +237,7 @@ export function zeroJumpInlineSyntaxExtension(
     const openCounts = new Map<string, number>();
 
     for (const item of hidden) {
+      if (item.hasWidget) continue;
       if (!INLINE_SYNTAX_DELIM_RE.test(item.text)) continue;
 
       const line = doc.lineAt(item.from);
