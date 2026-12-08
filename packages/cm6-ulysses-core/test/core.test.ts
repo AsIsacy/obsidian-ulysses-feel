@@ -151,27 +151,27 @@ describe("Ghost Auto-Pairing (dual-range state & undo isolation)", () => {
       typewriter: { enabled: false },
       baselineHighlight: { enabled: false },
     });
-    const view = createTestView("", 0, [bundle.extension]);
+    const view = createTestView("Hello ", 6, [bundle.extension]);
 
-    expect(handleGhostInput(view, 0, 0, "*", cfg)).toBe(true);
-    expect(view.state.doc.toString()).toBe("**");
-    expect(view.state.selection.main.head).toBe(1);
+    expect(handleGhostInput(view, 6, 6, "*", cfg)).toBe(true);
+    expect(view.state.doc.toString()).toBe("Hello **");
+    expect(view.state.selection.main.head).toBe(7);
     expect(view.state.field(ghostPairField)).toMatchObject({
-      matchedFrom: 0,
-      insertedFrom: 1,
-      insertedTo: 2,
+      matchedFrom: 6,
+      insertedFrom: 7,
+      insertedTo: 8,
       open: "*",
       close: "*",
     });
 
     // Single Undo removes ONLY the auto-inserted closing "*", keeping user's "*"!
     undo(view);
-    expect(view.state.doc.toString()).toBe("*");
-    expect(view.state.selection.main.head).toBe(1);
+    expect(view.state.doc.toString()).toBe("Hello *");
+    expect(view.state.selection.main.head).toBe(7);
 
     // Second Undo removes the user's "*"
     undo(view);
-    expect(view.state.doc.toString()).toBe("");
+    expect(view.state.doc.toString()).toBe("Hello ");
     view.destroy();
   });
 
@@ -180,36 +180,36 @@ describe("Ghost Auto-Pairing (dual-range state & undo isolation)", () => {
       typewriter: { enabled: false },
       baselineHighlight: { enabled: false },
     });
-    const view = createTestView("", 0, [bundle.extension]);
+    const view = createTestView("Hello ", 6, [bundle.extension]);
 
     // Type * -> *|*
-    handleGhostInput(view, 0, 0, "*", cfg);
-    expect(view.state.doc.toString()).toBe("**");
+    handleGhostInput(view, 6, 6, "*", cfg);
+    expect(view.state.doc.toString()).toBe("Hello **");
     // Type second * -> **|**
-    handleGhostInput(view, 1, 1, "*", cfg);
-    expect(view.state.doc.toString()).toBe("****");
-    expect(view.state.selection.main.head).toBe(2);
+    handleGhostInput(view, 7, 7, "*", cfg);
+    expect(view.state.doc.toString()).toBe("Hello ****");
+    expect(view.state.selection.main.head).toBe(8);
 
     // Type interior text "bold"
     view.dispatch({
-      changes: { from: 2, insert: "bold" },
-      selection: EditorSelection.cursor(6),
+      changes: { from: 8, insert: "bold" },
+      selection: EditorSelection.cursor(12),
     });
-    expect(view.state.doc.toString()).toBe("**bold**");
+    expect(view.state.doc.toString()).toBe("Hello **bold**");
     expect(view.state.field(ghostPairField)).toMatchObject({
-      matchedFrom: 0,
-      insertedFrom: 6,
-      insertedTo: 8,
+      matchedFrom: 6,
+      insertedFrom: 12,
+      insertedTo: 14,
     });
 
     // Overtype closing "*" twice -> skips over ghost without creating "****"
-    expect(handleGhostInput(view, 6, 6, "*", cfg)).toBe(true);
-    expect(view.state.doc.toString()).toBe("**bold**");
-    expect(view.state.selection.main.head).toBe(7);
+    expect(handleGhostInput(view, 12, 12, "*", cfg)).toBe(true);
+    expect(view.state.doc.toString()).toBe("Hello **bold**");
+    expect(view.state.selection.main.head).toBe(13);
 
-    expect(handleGhostInput(view, 7, 7, "*", cfg)).toBe(true);
-    expect(view.state.doc.toString()).toBe("**bold**");
-    expect(view.state.selection.main.head).toBe(8);
+    expect(handleGhostInput(view, 13, 13, "*", cfg)).toBe(true);
+    expect(view.state.doc.toString()).toBe("Hello **bold**");
+    expect(view.state.selection.main.head).toBe(14);
     expect(view.state.field(ghostPairField)).toBeNull();
     view.destroy();
   });
@@ -219,21 +219,21 @@ describe("Ghost Auto-Pairing (dual-range state & undo isolation)", () => {
       typewriter: { enabled: false },
       baselineHighlight: { enabled: false },
     });
-    const view = createTestView("", 0, [bundle.extension]);
+    const view = createTestView("Hello ", 6, [bundle.extension]);
 
-    handleGhostInput(view, 0, 0, "*", cfg);
-    handleGhostInput(view, 1, 1, "*", cfg);
-    expect(view.state.doc.toString()).toBe("****");
+    handleGhostInput(view, 6, 6, "*", cfg);
+    handleGhostInput(view, 7, 7, "*", cfg);
+    expect(view.state.doc.toString()).toBe("Hello ****");
 
     // First Backspace downgrades **|** -> *|*
     expect(handleGhostBackspace(view, cfg)).toBe(true);
-    expect(view.state.doc.toString()).toBe("**");
-    expect(view.state.selection.main.head).toBe(1);
+    expect(view.state.doc.toString()).toBe("Hello **");
+    expect(view.state.selection.main.head).toBe(7);
 
     // Second Backspace removes remaining *|*
     expect(handleGhostBackspace(view, cfg)).toBe(true);
-    expect(view.state.doc.toString()).toBe("");
-    expect(view.state.selection.main.head).toBe(0);
+    expect(view.state.doc.toString()).toBe("Hello ");
+    expect(view.state.selection.main.head).toBe(6);
     view.destroy();
   });
 

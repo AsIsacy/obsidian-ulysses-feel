@@ -85,6 +85,10 @@ const MARKDOWN_ONLY_OPENS = new Set(["*", "**", "_", "__", "==", "~~", "`"]);
 const SYMMETRIC_WORD_GUARD_OPENS = new Set(["*", "_", '"', "`"]);
 const WORD_CHAR_RE = /[A-Za-z0-9_\u4e00-\u9fff]/;
 const LATIN_WORD_CHAR_RE = /[A-Za-z0-9_]/;
+const BACKSLASH_CODE = 92;
+const BACKTICK_CODE = 96;
+const SPACE_CODE = 32;
+const TAB_CODE = 9;
 
 function findPair(
   pairs: ReadonlyArray<readonly [string, string]>,
@@ -93,12 +97,29 @@ function findPair(
   return pairs.find(([o]) => o === open);
 }
 
-function isEscaped(docSliceBefore: string): boolean {
+function isEscaped(lineText: string, col: number): boolean {
   let slashes = 0;
-  for (let i = docSliceBefore.length - 1; i >= 0 && docSliceBefore[i] === "\\"; i--) {
+  for (let i = col - 1; i >= 0 && lineText.charCodeAt(i) === BACKSLASH_CODE; i--) {
     slashes++;
   }
   return slashes % 2 === 1;
+}
+
+function isWhitespaceOnlyPrefix(lineText: string, col: number): boolean {
+  for (let i = 0; i < col; i++) {
+    const code = lineText.charCodeAt(i);
+    if (code === SPACE_CODE || code === TAB_CODE) continue;
+    if (!/\s/.test(lineText[i]!)) return false;
+  }
+  return true;
+}
+
+function hasPrecedingDoubleBacktick(lineText: string, col: number): boolean {
+  return (
+    col >= 2 &&
+    lineText.charCodeAt(col - 1) === BACKTICK_CODE &&
+    lineText.charCodeAt(col - 2) === BACKTICK_CODE
+  );
 }
 
 /**
@@ -123,13 +144,14 @@ export function handleGhostInput(
 
   const state = view.state;
   const doc = state.doc;
-  const inCode = isInsideCodeBlock(state, from);
+  let inCodeCached: boolean | undefined;
+  const isInCode = (): boolean => (inCodeCached ??= isInsideCodeBlock(state, from));
 
   // Case 1: Selection wrapping
   if (from < to && config.wrapSelection) {
     const pair = findPair(config.pairs, text);
     if (!pair) return false;
-    if (inCode && MARKDOWN_ONLY_OPENS.has(pair[0])) return false;
+    if (MARKDOWN_ONLY_OPENS.has(pair[0]) && isInCode()) return false;
 
     const [open, close] = pair;
     const selected = doc.sliceString(from, to);
@@ -156,7 +178,7 @@ export function handleGhostInput(
     if (interiorEmpty) {
       const upgradedOpen = ghost.open + text;
       const upgraded = findPair(config.pairs, upgradedOpen);
-      if (upgraded && !(inCode && MARKDOWN_ONLY_OPENS.has(upgraded[0]))) {
+      if (upgraded && !(MARKDOWN_ONLY_OPENS.has(upgraded[0]) && isInCode())) {
         const [, upgradedClose] = upgraded;
         const extraClose = upgradedClose.slice(ghost.close.length);
         // Step 1: User's typed character
@@ -217,17 +239,34 @@ export function handleGhostInput(
     }
   }
 
-  // Escape guard
-  const beforeSlice = doc.sliceString(Math.max(0, from - 6), from);
-  if (isEscaped(beforeSlice)) return false;
+  const line = doc.lineAt(from);
+  const col = from - line.from;
 
-  const prevChar = from > 0 ? doc.sliceString(from - 1, from) : "";
-  const nextChar = from < doc.length ? doc.sliceString(from, from + 1) : "";
+  // Escape guard: count contiguous backslashes back to line start
+  if (isEscaped(line.text, col)) return false;
 
-  // Case 3: 2-char trigger whose 1-char prefix is NOT itself paired (e.g. ==, ~~)
-  if (prevChar.length === 1 && !findPair(config.pairs, prevChar)) {
+  // Fenced code block guard: typing ` after `` (3+ backticks) inserts a literal backtick
+  if (text === "`" && hasPrecedingDoubleBacktick(line.text, col)) {
+    return false;
+  }
+
+  const prevChar = col > 0 ? line.text[col - 1]! : "";
+  const nextChar = col < line.text.length ? line.text[col]! : "";
+
+  // Case 3: 2-char trigger whose 1-char prefix was not paired
+  // (e.g. ==, ~~, or a second * after a line-start * bullet marker)
+  const isLineStartSecondStar =
+    prevChar === "*" &&
+    text === "*" &&
+    col >= 1 &&
+    isWhitespaceOnlyPrefix(line.text, col - 1);
+
+  if (
+    prevChar.length === 1 &&
+    (!findPair(config.pairs, prevChar) || isLineStartSecondStar)
+  ) {
     const twoCharPair = findPair(config.pairs, prevChar + text);
-    if (twoCharPair && !(inCode && MARKDOWN_ONLY_OPENS.has(twoCharPair[0]))) {
+    if (twoCharPair && !(MARKDOWN_ONLY_OPENS.has(twoCharPair[0]) && isInCode())) {
       if (nextChar && WORD_CHAR_RE.test(nextChar)) {
         return false;
       }
@@ -264,7 +303,12 @@ export function handleGhostInput(
   if (!pair) return false;
   const [open, close] = pair;
 
-  if (inCode && MARKDOWN_ONLY_OPENS.has(open)) return false;
+  // Skip single-char `*` at line start so Markdown bullet lists (`* item`) stay clean
+  if (open === "*" && isWhitespaceOnlyPrefix(line.text, col)) {
+    return false;
+  }
+
+  if (MARKDOWN_ONLY_OPENS.has(open) && isInCode()) return false;
 
   // Word-boundary guards so foo_bar, don't, or *existingWord don't misfire
   if (SYMMETRIC_WORD_GUARD_OPENS.has(open)) {
