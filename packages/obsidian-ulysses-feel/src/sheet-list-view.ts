@@ -17,6 +17,11 @@ import { getActiveLocale, t } from "./i18n.js";
 
 export const VIEW_TYPE_ULYSSES_SHEETS = "ulysses-sheet-list";
 
+const SUMMARY_READ_CONCURRENCY = 12;
+const RENDER_BATCH_SIZE = 80;
+const SCROLL_LOAD_THRESHOLD_PX = 240;
+const MODIFY_DEBOUNCE_MS = 260;
+
 type SortMode = "mtime" | "ctime" | "title";
 
 interface CachedSummaryEntry {
@@ -45,7 +50,17 @@ export class UlyssesSheetListView extends ItemView {
   private sortMode: SortMode = "mtime";
   private searchQuery = "";
   private renderTimer: number | null = null;
+  private modifyTimer: number | null = null;
+  private pendingModifiedFiles = new Set<TFile>();
   private renderSeq = 0;
+
+  private orderedFiles: TFile[] = [];
+  private readyItems: SheetListItem[] = [];
+  private lazyMode = false;
+  private renderedCount = 0;
+  private isAppendingBatch = false;
+  private cardByPath = new Map<string, HTMLElement>();
+  private itemByPath = new Map<string, SheetListItem>();
 
   private folderSelectEl: HTMLSelectElement | null = null;
   private sortBtnEl: HTMLButtonElement | null = null;
@@ -131,21 +146,27 @@ export class UlyssesSheetListView extends ItemView {
 
     this.countEl = root.createDiv({ cls: "ul-sheet-meta-bar" });
     this.listEl = root.createDiv({ cls: "ul-sheet-cards" });
+    this.listEl.addEventListener("scroll", () => {
+      this.maybeAppendMoreOnScroll();
+    });
 
     // --- Live Vault & Workspace Event Wiring ---
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
         if (file instanceof TFile && file.extension === "md") {
           this.summaryCache.delete(file.path);
-          this.scheduleRender(260);
+          this.scheduleModifyUpdate(file);
         }
       }),
     );
 
     this.registerEvent(
       this.app.vault.on("create", (file) => {
-        if (file instanceof TFile && file.extension === "md") {
+        if (file instanceof TFolder) {
           this.populateFolderDropdown();
+          return;
+        }
+        if (file instanceof TFile && file.extension === "md") {
           this.scheduleRender(120);
         }
       }),
@@ -154,19 +175,36 @@ export class UlyssesSheetListView extends ItemView {
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
         this.summaryCache.delete(file.path);
-        this.populateFolderDropdown();
-        this.scheduleRender(120);
+        if (file instanceof TFolder) {
+          this.evictFolderCache(file.path);
+          this.populateFolderDropdown();
+          this.scheduleRender(120);
+          return;
+        }
+        if (file instanceof TFile && file.extension === "md") {
+          this.scheduleRender(120);
+        }
       }),
     );
 
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
         this.summaryCache.delete(oldPath);
+        if (file instanceof TFolder) {
+          this.evictFolderCache(oldPath);
+          if (this.selectedFolderPath === oldPath) {
+            this.selectedFolderPath = file.path;
+          }
+          this.populateFolderDropdown();
+          this.scheduleRender(120);
+          return;
+        }
         if (file instanceof TFile) {
           this.summaryCache.delete(file.path);
+          if (file.extension === "md" || oldPath.endsWith(".md")) {
+            this.scheduleRender(120);
+          }
         }
-        this.populateFolderDropdown();
-        this.scheduleRender(120);
       }),
     );
 
@@ -182,11 +220,19 @@ export class UlyssesSheetListView extends ItemView {
   }
 
   override async onClose(): Promise<void> {
+    this.renderSeq++;
     if (this.renderTimer !== null) {
       window.clearTimeout(this.renderTimer);
       this.renderTimer = null;
     }
+    this.clearPendingModifyTimer();
     this.summaryCache.clear();
+    this.orderedFiles = [];
+    this.readyItems = [];
+    this.renderedCount = 0;
+    this.isAppendingBatch = false;
+    this.cardByPath.clear();
+    this.itemByPath.clear();
   }
 
   refresh(): void {
@@ -211,6 +257,33 @@ export class UlyssesSheetListView extends ItemView {
     if (this.selectedFolderPath === "__ROOT__") return this.app.vault.getRoot();
     const af = this.app.vault.getAbstractFileByPath(this.selectedFolderPath);
     return af instanceof TFolder ? af : null;
+  }
+
+  private matchesSelectedFolder(file: TFile): boolean {
+    if (this.selectedFolderPath === "__ALL__") return true;
+    if (this.selectedFolderPath === "__ROOT__") {
+      return !file.parent || file.parent.isRoot();
+    }
+    const prefix = `${this.selectedFolderPath}/`;
+    return (
+      file.parent?.path === this.selectedFolderPath ||
+      file.path.startsWith(prefix)
+    );
+  }
+
+  private getScopedMarkdownFiles(): TFile[] {
+    const files = this.app.vault.getMarkdownFiles();
+    if (this.selectedFolderPath === "__ALL__") return files;
+    return files.filter((f) => this.matchesSelectedFolder(f));
+  }
+
+  private evictFolderCache(folderPath: string): void {
+    const prefix = `${folderPath}/`;
+    for (const key of this.summaryCache.keys()) {
+      if (key.startsWith(prefix)) {
+        this.summaryCache.delete(key);
+      }
+    }
   }
 
   private populateFolderDropdown(): void {
@@ -245,6 +318,7 @@ export class UlyssesSheetListView extends ItemView {
   }
 
   private scheduleRender(delayMs: number): void {
+    this.clearPendingModifyTimer();
     if (this.renderTimer !== null) {
       window.clearTimeout(this.renderTimer);
     }
@@ -254,7 +328,28 @@ export class UlyssesSheetListView extends ItemView {
     }, delayMs);
   }
 
-  private async getSummary(file: TFile): Promise<SheetSummary> {
+  private clearPendingModifyTimer(): void {
+    if (this.modifyTimer !== null) {
+      window.clearTimeout(this.modifyTimer);
+      this.modifyTimer = null;
+    }
+    this.pendingModifiedFiles.clear();
+  }
+
+  private scheduleModifyUpdate(file: TFile): void {
+    this.pendingModifiedFiles.add(file);
+    if (this.modifyTimer !== null) {
+      window.clearTimeout(this.modifyTimer);
+    }
+    this.modifyTimer = window.setTimeout(() => {
+      this.modifyTimer = null;
+      void this.flushPendingModifications();
+    }, MODIFY_DEBOUNCE_MS);
+  }
+
+  private async getSummary(file: TFile, seq: number): Promise<SheetSummary | null> {
+    if (seq !== this.renderSeq) return null;
+
     const previewLines = this.plugin.settings.sheetListPreviewLines;
     const cached = this.summaryCache.get(file.path);
     if (
@@ -266,6 +361,8 @@ export class UlyssesSheetListView extends ItemView {
     }
 
     const raw = await this.app.vault.cachedRead(file);
+    if (seq !== this.renderSeq) return null;
+
     const summary = extractSheetSummary(raw, {
       maxTitleLength: 64,
       maxPreviewLength: previewLines * 70,
@@ -279,20 +376,278 @@ export class UlyssesSheetListView extends ItemView {
     return summary;
   }
 
+  private buildSheetItem(file: TFile, summary: SheetSummary): SheetListItem {
+    const displayTitle = summary.title
+      ? summary.title
+      : isUntitledLikeBasename(file.basename)
+        ? t("sheetUntitledFallback")
+        : file.basename;
+    const folderLabel =
+      file.parent && !file.parent.isRoot() ? file.parent.path : "";
+    return {
+      file,
+      displayTitle,
+      preview: summary.preview,
+      wordCount: summary.wordCount,
+      isEmpty: summary.isEmpty,
+      folderLabel,
+    };
+  }
+
+  private async buildItemsWithBoundedConcurrency(
+    files: TFile[],
+    seq: number,
+  ): Promise<SheetListItem[] | null> {
+    if (files.length === 0) return [];
+    const results = new Array<SheetListItem>(files.length);
+    let nextIndex = 0;
+    let aborted = false;
+
+    const workerCount = Math.min(SUMMARY_READ_CONCURRENCY, files.length);
+    const workers: Promise<void>[] = [];
+
+    for (let w = 0; w < workerCount; w++) {
+      workers.push(
+        (async () => {
+          while (!aborted) {
+            if (seq !== this.renderSeq) {
+              aborted = true;
+              return;
+            }
+            const idx = nextIndex++;
+            if (idx >= files.length) return;
+            const file = files[idx]!;
+            const summary = await this.getSummary(file, seq);
+            if (!summary || seq !== this.renderSeq) {
+              aborted = true;
+              return;
+            }
+            results[idx] = this.buildSheetItem(file, summary);
+          }
+        })(),
+      );
+    }
+
+    await Promise.all(workers);
+    if (aborted || seq !== this.renderSeq) return null;
+    return results;
+  }
+
+  private updateCountText(count: number): void {
+    if (!this.countEl) return;
+    const sortLabel =
+      this.sortMode === "mtime"
+        ? t("sheetSortMtimeShort")
+        : this.sortMode === "ctime"
+          ? t("sheetSortCtimeShort")
+          : t("sheetSortTitleShort");
+    this.countEl.setText(`${count} ${t("sheetCountSuffix")} · ${sortLabel}`);
+  }
+
+  private hasMoreToRender(): boolean {
+    const total = this.lazyMode ? this.orderedFiles.length : this.readyItems.length;
+    return this.renderedCount < total;
+  }
+
+  private maybeAppendMoreOnScroll(): void {
+    const listEl = this.listEl;
+    if (!listEl || !this.hasMoreToRender() || this.isAppendingBatch) return;
+    const remaining = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight;
+    if (remaining <= SCROLL_LOAD_THRESHOLD_PX) {
+      void this.appendNextBatch(this.renderSeq);
+    }
+  }
+
+  private async appendNextBatch(seq: number): Promise<void> {
+    const listEl = this.listEl;
+    if (!listEl || this.isAppendingBatch || !this.hasMoreToRender() || seq !== this.renderSeq) {
+      return;
+    }
+
+    this.isAppendingBatch = true;
+    try {
+      const start = this.renderedCount;
+      const end = start + RENDER_BATCH_SIZE;
+      let nextItems: SheetListItem[];
+
+      if (this.lazyMode) {
+        const nextFiles = this.orderedFiles.slice(start, end);
+        const loaded = await this.buildItemsWithBoundedConcurrency(nextFiles, seq);
+        if (!loaded || seq !== this.renderSeq) return;
+        nextItems = loaded;
+      } else {
+        nextItems = this.readyItems.slice(start, end);
+      }
+
+      if (seq !== this.renderSeq || !this.listEl) return;
+      const activePath = this.app.workspace.getActiveFile()?.path ?? null;
+      this.appendCards(listEl, nextItems, activePath);
+      this.renderedCount += nextItems.length;
+    } finally {
+      if (seq === this.renderSeq) {
+        this.isAppendingBatch = false;
+      }
+    }
+  }
+
+  private async flushPendingModifications(): Promise<void> {
+    if (this.pendingModifiedFiles.size === 0) return;
+    if (!this.listEl) {
+      this.pendingModifiedFiles.clear();
+      return;
+    }
+    if (this.renderTimer !== null) {
+      this.pendingModifiedFiles.clear();
+      return;
+    }
+    if (this.isAppendingBatch) {
+      this.modifyTimer = window.setTimeout(() => {
+        this.modifyTimer = null;
+        void this.flushPendingModifications();
+      }, 50);
+      return;
+    }
+
+    const files = Array.from(this.pendingModifiedFiles);
+    this.pendingModifiedFiles.clear();
+
+    if (!this.lazyMode || this.searchQuery || this.sortMode === "title") {
+      await this.renderSheets();
+      return;
+    }
+
+    const seq = this.renderSeq;
+    for (const file of files) {
+      if (seq !== this.renderSeq) return;
+      await this.updateModifiedFileInPlace(file, seq);
+    }
+  }
+
+  private async updateModifiedFileInPlace(file: TFile, seq: number): Promise<void> {
+    const listEl = this.listEl;
+    if (!listEl || seq !== this.renderSeq || !this.matchesSelectedFolder(file)) {
+      return;
+    }
+
+    const existingCard = this.cardByPath.get(file.path);
+    if (existingCard) {
+      const summary = await this.getSummary(file, seq);
+      if (!summary || seq !== this.renderSeq || !this.listEl) return;
+
+      const item = this.buildSheetItem(file, summary);
+      const activePath = this.app.workspace.getActiveFile()?.path ?? null;
+      this.itemByPath.set(file.path, item);
+      this.populateCard(existingCard, item, activePath);
+
+      if (this.sortMode === "mtime") {
+        const oldIdx = this.orderedFiles.indexOf(file);
+        if (oldIdx >= 0 && oldIdx < this.renderedCount) {
+          const needsMoveUp =
+            oldIdx > 0 && file.stat.mtime > this.orderedFiles[oldIdx - 1]!.stat.mtime;
+          const needsMoveDown =
+            oldIdx + 1 < this.renderedCount &&
+            file.stat.mtime < this.orderedFiles[oldIdx + 1]!.stat.mtime;
+
+          if (needsMoveUp || needsMoveDown) {
+            this.orderedFiles.splice(oldIdx, 1);
+            let newIdx = 0;
+            while (
+              newIdx < this.renderedCount - 1 &&
+              this.orderedFiles[newIdx]!.stat.mtime >= file.stat.mtime
+            ) {
+              newIdx++;
+            }
+            this.orderedFiles.splice(newIdx, 0, file);
+
+            const refCard =
+              newIdx < this.renderedCount - 1
+                ? this.cardByPath.get(this.orderedFiles[newIdx + 1]!.path) ?? null
+                : null;
+            if (refCard !== existingCard) {
+              listEl.insertBefore(existingCard, refCard);
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    if (this.sortMode !== "mtime") {
+      return;
+    }
+
+    const lastRendered =
+      this.renderedCount > 0
+        ? (this.orderedFiles[this.renderedCount - 1] ?? null)
+        : null;
+    const entersWindow =
+      this.renderedCount === 0 ||
+      this.renderedCount < RENDER_BATCH_SIZE ||
+      (lastRendered !== null && file.stat.mtime >= lastRendered.stat.mtime);
+
+    const existingIdx = this.orderedFiles.indexOf(file);
+
+    if (!entersWindow) {
+      if (existingIdx >= this.renderedCount) {
+        this.orderedFiles.splice(existingIdx, 1);
+        let tailIdx = this.renderedCount;
+        while (
+          tailIdx < this.orderedFiles.length &&
+          this.orderedFiles[tailIdx]!.stat.mtime >= file.stat.mtime
+        ) {
+          tailIdx++;
+        }
+        this.orderedFiles.splice(tailIdx, 0, file);
+      }
+      return;
+    }
+
+    const summary = await this.getSummary(file, seq);
+    if (!summary || seq !== this.renderSeq || !this.listEl) return;
+
+    const item = this.buildSheetItem(file, summary);
+    const activePath = this.app.workspace.getActiveFile()?.path ?? null;
+
+    if (this.renderedCount === 0) {
+      listEl.empty();
+    }
+
+    const wasTracked = existingIdx >= 0;
+    if (existingIdx >= this.renderedCount) {
+      this.orderedFiles.splice(existingIdx, 1);
+    }
+
+    let insertIdx = 0;
+    while (
+      insertIdx < this.renderedCount &&
+      this.orderedFiles[insertIdx]!.stat.mtime >= file.stat.mtime
+    ) {
+      insertIdx++;
+    }
+    this.orderedFiles.splice(insertIdx, 0, file);
+    this.renderedCount++;
+
+    const card = this.createCardElement(listEl, item, activePath);
+    const refCard =
+      insertIdx < this.renderedCount - 1
+        ? this.cardByPath.get(this.orderedFiles[insertIdx + 1]!.path) ?? null
+        : null;
+    if (refCard) {
+      listEl.insertBefore(card, refCard);
+    }
+
+    if (!wasTracked) {
+      this.updateCountText(this.orderedFiles.length);
+    }
+  }
+
   private async renderSheets(): Promise<void> {
     const listEl = this.listEl;
     if (!listEl) return;
+    this.clearPendingModifyTimer();
     const seq = ++this.renderSeq;
 
-    let files = this.app.vault.getMarkdownFiles();
-    if (this.selectedFolderPath === "__ROOT__") {
-      files = files.filter((f) => !f.parent || f.parent.isRoot());
-    } else if (this.selectedFolderPath !== "__ALL__") {
-      const prefix = `${this.selectedFolderPath}/`;
-      files = files.filter(
-        (f) => f.parent?.path === this.selectedFolderPath || f.path.startsWith(prefix),
-      );
-    }
+    let files = this.getScopedMarkdownFiles();
 
     // Pre-sort by mtime/ctime before reading content so UI feels snappy
     if (this.sortMode === "mtime") {
@@ -301,33 +656,43 @@ export class UlyssesSheetListView extends ItemView {
       files = [...files].sort((a, b) => b.stat.ctime - a.stat.ctime);
     }
 
-    const items: SheetListItem[] = await Promise.all(
-      files.map(async (file) => {
-        const summary = await this.getSummary(file);
-        const displayTitle = summary.title
-          ? summary.title
-          : isUntitledLikeBasename(file.basename)
-            ? t("sheetUntitledFallback")
-            : file.basename;
-        const folderLabel =
-          file.parent && !file.parent.isRoot() ? file.parent.path : "";
-        return {
-          file,
-          displayTitle,
-          preview: summary.preview,
-          wordCount: summary.wordCount,
-          isEmpty: summary.isEmpty,
-          folderLabel,
-        };
-      }),
-    );
+    const canLazyWindow = !this.searchQuery && this.sortMode !== "title";
 
-    if (seq !== this.renderSeq) return;
+    if (canLazyWindow) {
+      const initialFiles = files.slice(0, RENDER_BATCH_SIZE);
+      const initialItems = await this.buildItemsWithBoundedConcurrency(initialFiles, seq);
+      if (!initialItems || seq !== this.renderSeq) return;
 
-    let filtered = items;
+      this.lazyMode = true;
+      this.orderedFiles = files;
+      this.readyItems = [];
+      this.renderedCount = 0;
+      this.isAppendingBatch = false;
+      this.cardByPath.clear();
+      this.itemByPath.clear();
+
+      this.updateCountText(files.length);
+      listEl.empty();
+
+      if (files.length === 0) {
+        const empty = listEl.createDiv({ cls: "ul-sheet-empty" });
+        empty.setText(t("sheetEmptyFolder"));
+        return;
+      }
+
+      const activePath = this.app.workspace.getActiveFile()?.path ?? null;
+      this.appendCards(listEl, initialItems, activePath);
+      this.renderedCount = initialItems.length;
+      return;
+    }
+
+    const allItems = await this.buildItemsWithBoundedConcurrency(files, seq);
+    if (!allItems || seq !== this.renderSeq) return;
+
+    let filtered = allItems;
     if (this.searchQuery) {
       const q = this.searchQuery;
-      filtered = items.filter(
+      filtered = allItems.filter(
         (it) =>
           it.displayTitle.toLowerCase().includes(q) ||
           it.preview.toLowerCase().includes(q) ||
@@ -342,18 +707,16 @@ export class UlyssesSheetListView extends ItemView {
       );
     }
 
-    if (this.countEl) {
-      const sortLabel =
-        this.sortMode === "mtime"
-          ? t("sheetSortMtimeShort")
-          : this.sortMode === "ctime"
-            ? t("sheetSortCtimeShort")
-            : t("sheetSortTitleShort");
-      this.countEl.setText(`${filtered.length} ${t("sheetCountSuffix")} · ${sortLabel}`);
-    }
+    this.lazyMode = false;
+    this.orderedFiles = [];
+    this.readyItems = filtered;
+    this.renderedCount = 0;
+    this.isAppendingBatch = false;
+    this.cardByPath.clear();
+    this.itemByPath.clear();
 
+    this.updateCountText(filtered.length);
     listEl.empty();
-    const activePath = this.app.workspace.getActiveFile()?.path ?? null;
 
     if (filtered.length === 0) {
       const empty = listEl.createDiv({ cls: "ul-sheet-empty" });
@@ -361,91 +724,120 @@ export class UlyssesSheetListView extends ItemView {
       return;
     }
 
+    const activePath = this.app.workspace.getActiveFile()?.path ?? null;
+    const firstBatch = filtered.slice(0, RENDER_BATCH_SIZE);
+    this.appendCards(listEl, firstBatch, activePath);
+    this.renderedCount = firstBatch.length;
+  }
+
+  private appendCards(
+    listEl: HTMLElement,
+    items: SheetListItem[],
+    activePath: string | null,
+  ): void {
+    for (const item of items) {
+      if (this.cardByPath.has(item.file.path)) continue;
+      this.createCardElement(listEl, item, activePath);
+    }
+  }
+
+  private createCardElement(
+    listEl: HTMLElement,
+    item: SheetListItem,
+    activePath: string | null,
+  ): HTMLElement {
+    const card = listEl.createDiv({
+      cls: "ul-sheet-card",
+      attr: { "data-path": item.file.path },
+    });
+    this.cardByPath.set(item.file.path, card);
+    this.itemByPath.set(item.file.path, item);
+    this.populateCard(card, item, activePath);
+
+    card.addEventListener("click", (evt) => {
+      const current = this.itemByPath.get(card.dataset.path ?? "") ?? item;
+      const openInNewTab = evt.metaKey || evt.ctrlKey;
+      const leaf = this.app.workspace.getLeaf(openInNewTab);
+      void leaf.openFile(current.file).then(() => {
+        if (leaf.view instanceof MarkdownView && leaf.view.editor) {
+          leaf.view.editor.focus();
+        }
+      });
+    });
+
+    card.addEventListener("contextmenu", (evt) => {
+      evt.preventDefault();
+      const current = this.itemByPath.get(card.dataset.path ?? "") ?? item;
+      const menu = new Menu();
+      menu.addItem((mi) =>
+        mi
+          .setTitle(t("sheetMenuOpenNewTab"))
+          .setIcon("file-plus")
+          .onClick(() => {
+            void this.app.workspace.getLeaf(true).openFile(current.file);
+          }),
+      );
+      menu.addItem((mi) =>
+        mi
+          .setTitle(t("sheetMenuSyncFilename"))
+          .setIcon("pencil")
+          .onClick(async () => {
+            await this.plugin.titlelessSheets.syncFileFromFirstLine(current.file);
+          }),
+      );
+      menu.addSeparator();
+      menu.addItem((mi) =>
+        mi
+          .setTitle(t("sheetMenuTrash"))
+          .setIcon("trash")
+          .onClick(() => {
+            void this.app.fileManager.trashFile(current.file);
+          }),
+      );
+      menu.showAtMouseEvent(evt);
+    });
+
+    return card;
+  }
+
+  private populateCard(
+    card: HTMLElement,
+    item: SheetListItem,
+    activePath: string | null,
+  ): void {
     const previewLineClamp = String(this.plugin.settings.sheetListPreviewLines);
+    card.dataset.path = item.file.path;
+    card.classList.toggle("is-active", item.file.path === activePath);
+    card.classList.toggle("is-empty-sheet", item.isEmpty);
+    card.empty();
 
-    for (const item of filtered) {
-      const card = listEl.createDiv({
-        cls: "ul-sheet-card",
-        attr: { "data-path": item.file.path },
+    const titleEl = card.createDiv({ cls: "ul-sheet-card-title" });
+    titleEl.setText(item.displayTitle);
+
+    if (item.preview) {
+      const previewEl = card.createDiv({
+        cls: `ul-sheet-card-preview ul-clamp-${previewLineClamp}`,
       });
-      if (item.file.path === activePath) {
-        card.addClass("is-active");
-      }
-      if (item.isEmpty) {
-        card.addClass("is-empty-sheet");
-      }
+      previewEl.setText(item.preview);
+    }
 
-      const titleEl = card.createDiv({ cls: "ul-sheet-card-title" });
-      titleEl.setText(item.displayTitle);
+    const footer = card.createDiv({ cls: "ul-sheet-card-meta" });
+    footer.createSpan({
+      cls: "ul-sheet-card-time",
+      text: formatRelativeTime(item.file.stat.mtime),
+    });
 
-      if (item.preview) {
-        const previewEl = card.createDiv({
-          cls: `ul-sheet-card-preview ul-clamp-${previewLineClamp}`,
-        });
-        previewEl.setText(item.preview);
-      }
-
-      const footer = card.createDiv({ cls: "ul-sheet-card-meta" });
+    if (this.selectedFolderPath === "__ALL__" && item.folderLabel) {
       footer.createSpan({
-        cls: "ul-sheet-card-time",
-        text: formatRelativeTime(item.file.stat.mtime),
-      });
-
-      if (this.selectedFolderPath === "__ALL__" && item.folderLabel) {
-        footer.createSpan({
-          cls: "ul-sheet-card-folder",
-          text: item.folderLabel,
-        });
-      }
-
-      footer.createSpan({
-        cls: "ul-sheet-card-words",
-        text: `${item.wordCount} ${t("sheetWordsSuffix")}`,
-      });
-
-      card.addEventListener("click", (evt) => {
-        const openInNewTab = evt.metaKey || evt.ctrlKey;
-        const leaf = this.app.workspace.getLeaf(openInNewTab);
-        void leaf.openFile(item.file).then(() => {
-          if (leaf.view instanceof MarkdownView && leaf.view.editor) {
-            leaf.view.editor.focus();
-          }
-        });
-      });
-
-      card.addEventListener("contextmenu", (evt) => {
-        evt.preventDefault();
-        const menu = new Menu();
-        menu.addItem((mi) =>
-          mi
-            .setTitle(t("sheetMenuOpenNewTab"))
-            .setIcon("file-plus")
-            .onClick(() => {
-              void this.app.workspace.getLeaf(true).openFile(item.file);
-            }),
-        );
-        menu.addItem((mi) =>
-          mi
-            .setTitle(t("sheetMenuSyncFilename"))
-            .setIcon("pencil")
-            .onClick(async () => {
-              const leaf = this.app.workspace.getLeaf(false);
-              await leaf.openFile(item.file);
-              await this.plugin.titlelessSheets.syncActiveFileFromFirstLine();
-            }),
-        );
-        menu.addSeparator();
-        menu.addItem((mi) =>
-          mi
-            .setTitle(t("sheetMenuTrash"))
-            .setIcon("trash")
-            .onClick(() => {
-              void this.app.fileManager.trashFile(item.file);
-            }),
-        );
-        menu.showAtMouseEvent(evt);
+        cls: "ul-sheet-card-folder",
+        text: item.folderLabel,
       });
     }
+
+    footer.createSpan({
+      cls: "ul-sheet-card-words",
+      text: `${item.wordCount} ${t("sheetWordsSuffix")}`,
+    });
   }
 
   private updateActiveCardHighlight(): void {
