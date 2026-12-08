@@ -20,6 +20,28 @@ export interface HiddenReplacementRange {
  */
 const activeFacetReads = new WeakSet<EditorView>();
 
+const MAX_HIDDEN_REPLACEMENT_LEN = 64;
+
+interface HiddenReplacementCacheEntry {
+  state: EditorView["state"];
+  visSig: string;
+  hasFocus: boolean;
+  ranges: HiddenReplacementRange[];
+}
+
+const scanCache = new WeakMap<EditorView, HiddenReplacementCacheEntry>();
+const pendingCacheClear = new WeakSet<EditorView>();
+
+function visibleRangesSignature(view: EditorView): string {
+  const ranges = view.visibleRanges;
+  let sig = "";
+  for (let i = 0; i < ranges.length; i++) {
+    const r = ranges[i]!;
+    sig += `${r.from}:${r.to},`;
+  }
+  return sig;
+}
+
 export function isReadingDecorationsFacet(view: EditorView): boolean {
   return activeFacetReads.has(view);
 }
@@ -28,6 +50,9 @@ export function isReadingDecorationsFacet(view: EditorView): boolean {
  * Read currently active inline hidden-syntax replacement ranges (`Decoration.replace({})`)
  * from official CodeMirror 6 `EditorView.decorations` across visible ranges.
  *
+ * Results are shared across consumers within the same synchronous CM6 update pass
+ * and cleared on the next microtask so subsequent cycles always observe fresh state.
+ *
  * Works portably across Obsidian Live Preview and any other CM6 live-preview host,
  * using 100% public CM6 APIs (zero private internals or monkey-patching).
  */
@@ -35,14 +60,28 @@ export function collectHiddenInlineReplacements(
   view: EditorView,
 ): HiddenReplacementRange[] {
   if (activeFacetReads.has(view)) return [];
+
+  const state = view.state;
+  const visSig = visibleRangesSignature(view);
+  const hasFocus = view.hasFocus;
+  const cached = scanCache.get(view);
+  if (
+    cached &&
+    cached.state === state &&
+    cached.visSig === visSig &&
+    cached.hasFocus === hasFocus
+  ) {
+    return cached.ranges;
+  }
+
   activeFacetReads.add(view);
 
   const results: HiddenReplacementRange[] = [];
   const seen = new Set<string>();
-  const doc = view.state.doc;
+  const doc = state.doc;
 
   try {
-    const providers = view.state.facet(EditorView.decorations);
+    const providers = state.facet(EditorView.decorations);
     for (const src of providers) {
       let set: DecorationSet | undefined;
       try {
@@ -63,8 +102,8 @@ export function collectHiddenInlineReplacements(
           if (seen.has(key)) return;
           seen.add(key);
 
-          // Cap text length to avoid slicing giant folded blocks
-          if (b - a > 12) return;
+          // Allow long line-prefix replacements (e.g. deep blockquote chains) while skipping giant folds
+          if (b - a > MAX_HIDDEN_REPLACEMENT_LEN) return;
           results.push({
             from: a,
             to: b,
@@ -78,10 +117,19 @@ export function collectHiddenInlineReplacements(
   }
 
   results.sort((x, y) => x.from - y.from || x.to - y.to);
+  scanCache.set(view, { state, visSig, hasFocus, ranges: results });
+  if (!pendingCacheClear.has(view)) {
+    pendingCacheClear.add(view);
+    queueMicrotask(() => {
+      pendingCacheClear.delete(view);
+      scanCache.delete(view);
+    });
+  }
   return results;
 }
 
 const INLINE_SYNTAX_DELIM_RE = /^(\*\*|\*|__|_|`+|~~|==)$/;
+const BLOCK_FENCE_OR_HR_RE = /^\s*(?:>\s*)*(?:\*\*\*|---|___|```|~~~)/;
 
 function classifyGhostSyntax(text: string): string {
   if (text.startsWith("`")) {
@@ -156,6 +204,7 @@ export function zeroJumpInlineSyntaxExtension(
   if (!config.enabled || !config.zeroJumpInlineSyntax) return [];
 
   interface CacheEntry {
+    doc: EditorView["state"]["doc"];
     sig: string;
     decos: DecorationSet;
   }
@@ -171,6 +220,7 @@ export function zeroJumpInlineSyntaxExtension(
       return Decoration.none;
     }
 
+    const doc = view.state.doc;
     // Fast signature check to reuse DecorationSet across no-op redraws
     let sig = "";
     for (let i = 0; i < hidden.length; i++) {
@@ -178,9 +228,8 @@ export function zeroJumpInlineSyntaxExtension(
       sig += `${h.from}:${h.to}:${h.text}|`;
     }
     const prev = cache.get(view);
-    if (prev && prev.sig === sig) return prev.decos;
+    if (prev && prev.doc === doc && prev.sig === sig) return prev.decos;
 
-    const doc = view.state.doc;
     const pending: PendingWidget[] = [];
     let currentLineNum = -1;
     const openCounts = new Map<string, number>();
@@ -189,10 +238,7 @@ export function zeroJumpInlineSyntaxExtension(
       if (!INLINE_SYNTAX_DELIM_RE.test(item.text)) continue;
 
       const line = doc.lineAt(item.from);
-      if (
-        item.from === line.from &&
-        /^(\*\*\*|---|___|```|~~~)/.test(line.text.trim())
-      ) {
+      if (BLOCK_FENCE_OR_HR_RE.test(line.text)) {
         continue;
       }
 
@@ -220,7 +266,7 @@ export function zeroJumpInlineSyntaxExtension(
     }
 
     if (pending.length === 0) {
-      cache.set(view, { sig, decos: Decoration.none });
+      cache.set(view, { doc, sig, decos: Decoration.none });
       return Decoration.none;
     }
 
@@ -231,7 +277,7 @@ export function zeroJumpInlineSyntaxExtension(
       builder.add(entry.pos, entry.pos, entry.deco);
     }
     const decos = builder.finish();
-    cache.set(view, { sig, decos });
+    cache.set(view, { doc, sig, decos });
     return decos;
   };
 
