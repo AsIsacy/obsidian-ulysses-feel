@@ -55,6 +55,7 @@ export function hangingOutdentExtension(config: HangingOutdentConfig): Extension
       prefixWidthCache = new Map<string, number>();
       private isLivePreview = false;
       private dispatchQueued = false;
+      private lastTypographySig = "";
 
       constructor(readonly view: EditorView) {
         this.detectLivePreview();
@@ -76,6 +77,7 @@ export function hangingOutdentExtension(config: HangingOutdentConfig): Extension
           update.docChanged ||
           update.selectionSet ||
           update.viewportChanged ||
+          update.geometryChanged ||
           update.focusChanged
         ) {
           this.scheduleMeasure();
@@ -113,8 +115,8 @@ export function hangingOutdentExtension(config: HangingOutdentConfig): Extension
         const isPrefixHidden = (lineFrom: number, prefixLen: number): boolean => {
           const prefixEnd = lineFrom + prefixLen;
           for (const h of hiddenRanges) {
-            if (h.from > prefixEnd) break;
-            if (h.from <= lineFrom && h.to >= lineFrom + 1) {
+            if (h.from >= prefixEnd) break;
+            if (h.to > lineFrom) {
               return true;
             }
           }
@@ -206,6 +208,7 @@ export function hangingOutdentExtension(config: HangingOutdentConfig): Extension
                 nested: true as const,
                 nextMap: new Map<number, number>(),
                 cacheEntries: [] as Array<[string, number]>,
+                typographySig: "",
               };
             }
             const nextMap = new Map<number, number>();
@@ -213,8 +216,15 @@ export function hangingOutdentExtension(config: HangingOutdentConfig): Extension
             const lines = view.contentDOM.querySelectorAll<HTMLElement>(
               ".ul-outdent-heading, .ul-outdent-quote",
             );
-            const baseFontSize =
-              parseFloat(getComputedStyle(view.contentDOM).fontSize) || 16;
+            const ownerDoc = view.dom.ownerDocument;
+            const viewWin =
+              (view as { win?: Window }).win ?? ownerDoc.defaultView ?? window;
+            const computed = viewWin.getComputedStyle(view.contentDOM);
+            const isDark =
+              (ownerDoc.body?.classList.contains("theme-dark") ?? false) ||
+              view.dom.classList.contains("cm-dark");
+            const typographySig = `${computed.fontSize}|${computed.fontFamily}|${isDark}`;
+            const baseFontSize = parseFloat(computed.fontSize) || 16;
             const maxOutsetPx =
               baseFontSize * 0.65 * Math.max(1, config.outdentWidthCh - 1);
 
@@ -244,15 +254,28 @@ export function hangingOutdentExtension(config: HangingOutdentConfig): Extension
                 // Transient DOM detachment
               }
             }
-            return { nested: false as const, nextMap, cacheEntries };
+            return {
+              nested: false as const,
+              nextMap,
+              cacheEntries,
+              typographySig,
+            };
           },
           write: (res, view) => {
             if (!res || res.nested) return;
+            const styleChanged =
+              this.lastTypographySig !== "" &&
+              res.typographySig !== this.lastTypographySig;
+            this.lastTypographySig = res.typographySig;
+            if (styleChanged) {
+              this.prefixWidthCache.clear();
+            }
             for (const [k, w] of res.cacheEntries) {
               this.prefixWidthCache.set(k, w);
             }
             const nextMap = res.nextMap;
-            let changed = nextMap.size !== this.livePrefixWidths.size;
+            let changed =
+              styleChanged || nextMap.size !== this.livePrefixWidths.size;
             if (!changed) {
               for (const [ln, w] of nextMap) {
                 const prev = this.livePrefixWidths.get(ln);
@@ -262,16 +285,18 @@ export function hangingOutdentExtension(config: HangingOutdentConfig): Extension
                 }
               }
             }
-            if (changed && !this.dispatchQueued) {
+            if (changed) {
               this.livePrefixWidths = nextMap;
-              this.dispatchQueued = true;
-              queueMicrotask(() => {
-                this.dispatchQueued = false;
-                if (!view.dom.isConnected || isNestedSubEditor(view)) return;
-                view.dispatch({
-                  annotations: outdentMeasureAnnotation.of(true),
+              if (!this.dispatchQueued) {
+                this.dispatchQueued = true;
+                queueMicrotask(() => {
+                  this.dispatchQueued = false;
+                  if (!view.dom.isConnected || isNestedSubEditor(view)) return;
+                  view.dispatch({
+                    annotations: outdentMeasureAnnotation.of(true),
+                  });
                 });
-              });
+              }
             }
           },
         });
