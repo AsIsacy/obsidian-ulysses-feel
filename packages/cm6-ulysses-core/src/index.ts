@@ -74,7 +74,14 @@ export function createUlyssesExtension(
       currentConfig = mergeUlyssesConfig({
         ...currentConfig,
         ...next,
-        typewriter: { ...currentConfig.typewriter, ...next.typewriter },
+        typewriter: {
+          ...currentConfig.typewriter,
+          ...next.typewriter,
+          fixedFractions: {
+            ...currentConfig.typewriter.fixedFractions,
+            ...next.typewriter?.fixedFractions,
+          },
+        },
         baselineHighlight: {
           ...currentConfig.baselineHighlight,
           ...next.baselineHighlight,

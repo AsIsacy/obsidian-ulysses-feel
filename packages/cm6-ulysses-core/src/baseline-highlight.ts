@@ -93,7 +93,10 @@ export function baselineHighlightExtension(config: BaselineHighlightConfig): Ext
             const ownerDoc = view.dom.ownerDocument;
             const computed = (ownerDoc.defaultView ?? window).getComputedStyle(view.contentDOM);
             const baseFontSize = parseFloat(computed.fontSize) || 16;
-            const height = Math.max(2, Math.round((baseFontSize / config.heightDivisor) * 2) / 2);
+            const divisor = Number.isFinite(config.heightDivisor)
+              ? Math.max(1, config.heightDivisor)
+              : 6;
+            const height = Math.max(2, Math.round((baseFontSize / divisor) * 2) / 2);
 
             // Position just below the baseline/bottom of the visual line
             const top =

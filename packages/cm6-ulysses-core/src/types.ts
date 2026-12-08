@@ -207,26 +207,114 @@ export const DEFAULT_ULYSSES_CONFIG: UlyssesCoreConfig = {
   },
 };
 
+function clampFinite(
+  value: number,
+  fallback: number,
+  min: number,
+  max = Infinity,
+): number {
+  const safe = Number.isFinite(value) ? value : fallback;
+  return Math.min(max, Math.max(min, safe));
+}
+
 export function mergeUlyssesConfig(
   partial?: DeepPartial<UlyssesCoreConfig>,
 ): UlyssesCoreConfig {
   if (!partial) return structuredClone(DEFAULT_ULYSSES_CONFIG);
+
+  const rawTypewriter = {
+    ...DEFAULT_ULYSSES_CONFIG.typewriter,
+    ...partial.typewriter,
+    fixedFractions: {
+      ...DEFAULT_ULYSSES_CONFIG.typewriter.fixedFractions,
+      ...partial.typewriter?.fixedFractions,
+    },
+  };
+
+  const variableBandTop = clampFinite(
+    rawTypewriter.variableBandTop,
+    DEFAULT_ULYSSES_CONFIG.typewriter.variableBandTop,
+    0.05,
+    0.9,
+  );
+  const variableBandBottom = clampFinite(
+    rawTypewriter.variableBandBottom,
+    DEFAULT_ULYSSES_CONFIG.typewriter.variableBandBottom,
+    variableBandTop + 0.05,
+    1,
+  );
+
+  const rawBaseline = {
+    ...DEFAULT_ULYSSES_CONFIG.baselineHighlight,
+    ...partial.baselineHighlight,
+  };
+  const rawFocus = {
+    ...DEFAULT_ULYSSES_CONFIG.focusMode,
+    ...partial.focusMode,
+  };
+  const rawOutdent = {
+    ...DEFAULT_ULYSSES_CONFIG.hangingOutdent,
+    ...partial.hangingOutdent,
+  };
+
   return {
     typewriter: {
-      ...DEFAULT_ULYSSES_CONFIG.typewriter,
-      ...partial.typewriter,
+      ...rawTypewriter,
+      variableBandTop,
+      variableBandBottom,
+      variableTopMargin: clampFinite(
+        rawTypewriter.variableTopMargin,
+        DEFAULT_ULYSSES_CONFIG.typewriter.variableTopMargin,
+        0,
+        1,
+      ),
       fixedFractions: {
-        ...DEFAULT_ULYSSES_CONFIG.typewriter.fixedFractions,
-        ...partial.typewriter?.fixedFractions,
+        top: clampFinite(
+          rawTypewriter.fixedFractions.top,
+          DEFAULT_ULYSSES_CONFIG.typewriter.fixedFractions.top,
+          0,
+          1,
+        ),
+        middle: clampFinite(
+          rawTypewriter.fixedFractions.middle,
+          DEFAULT_ULYSSES_CONFIG.typewriter.fixedFractions.middle,
+          0,
+          1,
+        ),
+        bottom: clampFinite(
+          rawTypewriter.fixedFractions.bottom,
+          DEFAULT_ULYSSES_CONFIG.typewriter.fixedFractions.bottom,
+          0,
+          1,
+        ),
       },
+      sqrtDurationFactorMs: clampFinite(
+        rawTypewriter.sqrtDurationFactorMs,
+        DEFAULT_ULYSSES_CONFIG.typewriter.sqrtDurationFactorMs,
+        0,
+      ),
+      maxDurationMs: clampFinite(
+        rawTypewriter.maxDurationMs,
+        DEFAULT_ULYSSES_CONFIG.typewriter.maxDurationMs,
+        0,
+      ),
     },
     baselineHighlight: {
-      ...DEFAULT_ULYSSES_CONFIG.baselineHighlight,
-      ...partial.baselineHighlight,
+      ...rawBaseline,
+      heightDivisor: clampFinite(
+        rawBaseline.heightDivisor,
+        DEFAULT_ULYSSES_CONFIG.baselineHighlight.heightDivisor,
+        1,
+      ),
     },
     focusMode: {
-      ...DEFAULT_ULYSSES_CONFIG.focusMode,
-      ...partial.focusMode,
+      ...rawFocus,
+      unfocusedOpacity: clampFinite(
+        rawFocus.unfocusedOpacity,
+        DEFAULT_ULYSSES_CONFIG.focusMode.unfocusedOpacity,
+        0,
+        1,
+      ),
     },
     ghostAutoPair: {
       ...DEFAULT_ULYSSES_CONFIG.ghostAutoPair,
@@ -237,8 +325,12 @@ export function mergeUlyssesConfig(
       ...partial.smartEditing,
     },
     hangingOutdent: {
-      ...DEFAULT_ULYSSES_CONFIG.hangingOutdent,
-      ...partial.hangingOutdent,
+      ...rawOutdent,
+      outdentWidthCh: clampFinite(
+        rawOutdent.outdentWidthCh,
+        DEFAULT_ULYSSES_CONFIG.hangingOutdent.outdentWidthCh,
+        0,
+      ),
     },
     typography: {
       ...DEFAULT_ULYSSES_CONFIG.typography,
