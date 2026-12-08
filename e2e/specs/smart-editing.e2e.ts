@@ -78,6 +78,9 @@ describe("Smart Editing in Obsidian Live Preview", () => {
           of: (ext: unknown) => unknown;
           reconfigure: (ext: unknown) => unknown;
         };
+        Prec: {
+          high: (ext: unknown) => unknown;
+        };
         StateEffect: {
           appendConfig: { of: (ext: unknown) => unknown };
         };
@@ -107,7 +110,7 @@ describe("Smart Editing in Obsidian Live Preview", () => {
         };
         cm.dispatch({
           effects: cmState.StateEffect.appendConfig.of(
-            compartment.of(cmView.keymap.of([binding])),
+            compartment.of(cmState.Prec.high(cmView.keymap.of([binding]))),
           ),
         });
         globalWin.__ulyssesBacktabCleanup = () => {
