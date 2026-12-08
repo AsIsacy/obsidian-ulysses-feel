@@ -72,12 +72,18 @@ importers:
       globals:
         specifier: ^17.14.0
         version: 17.14.0
+      jsdom:
+        specifier: ^26.1.0
+        version: 26.1.0
       obsidian:
-        specifier: latest
+        specifier: ^1.14.4
         version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.44.1)
       typescript-eslint:
         specifier: ^8.74.0
         version: 8.74.0(eslint@9.39.5)(typescript@5.9.3)
+      vitest:
+        specifier: ^3.1.1
+        version: 3.2.7(@types/node@22.20.7)(jsdom@26.1.0)
 
 packages:
 

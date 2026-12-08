@@ -19,16 +19,3 @@ export function isNestedSubEditor(view: EditorView): boolean {
   if (dom.closest(NESTED_HOST_SELECTOR)) return true;
   return false;
 }
-
-/**
- * Returns true only if `scroller` behaves as a bounded vertical scroll container
- * (as opposed to an auto-height box whose clientHeight expands whenever padding
- * is added to its children, which would cause an infinite overscroll feedback loop).
- */
-export function hasBoundedVerticalScroller(scroller: HTMLElement): boolean {
-  if (!scroller.isConnected) return false;
-  if (scroller.clientHeight <= 0) return false;
-  const style = window.getComputedStyle(scroller);
-  const oy = style.overflowY;
-  return oy === "auto" || oy === "scroll" || oy === "overlay";
-}

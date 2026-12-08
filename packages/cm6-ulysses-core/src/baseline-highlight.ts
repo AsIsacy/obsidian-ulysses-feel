@@ -18,9 +18,6 @@ export function baselineHighlightExtension(config: BaselineHighlightConfig): Ext
   const plugin = ViewPlugin.fromClass(
     class BaselineHighlightOverlay {
       private readonly el: HTMLDivElement;
-      private readonly onLayoutShifted = () => {
-        this.scheduleLayout();
-      };
 
       constructor(private readonly view: EditorView) {
         this.el = this.view.dom.ownerDocument.createElement("div");
@@ -29,8 +26,6 @@ export function baselineHighlightExtension(config: BaselineHighlightConfig): Ext
         this.el.style.setProperty("--ul-hl-light-alpha", String(config.lightAlpha));
         this.el.style.setProperty("--ul-hl-dark-alpha", String(config.darkAlpha));
 
-        this.view.scrollDOM.addEventListener("ul-layout-shifted", this.onLayoutShifted);
-        // Mount lazily inside scheduleLayout once connected and confirmed non-nested
         this.scheduleLayout();
       }
 
@@ -145,7 +140,6 @@ export function baselineHighlightExtension(config: BaselineHighlightConfig): Ext
       }
 
       destroy() {
-        this.view.scrollDOM.removeEventListener("ul-layout-shifted", this.onLayoutShifted);
         this.el.remove();
       }
     },

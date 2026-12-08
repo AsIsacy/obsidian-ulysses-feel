@@ -4,10 +4,10 @@
   "description": "Framework-agnostic CodeMirror 6 extensions replicating Ulysses typing ergonomics, perceptual typewriter scroll, focus mode, hanging outdent, and ghost auto-pairing.",
   "type": "module",
   "main": "./dist/index.js",
-  "types": "./src/index.ts",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
+      "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
   },
