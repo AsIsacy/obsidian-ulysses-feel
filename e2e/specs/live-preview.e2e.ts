@@ -60,7 +60,9 @@ describe("Obsidian Live Preview heading outdent, deep quote & indented fence", (
         return {
           inLivePreview: false,
           headingLevels: [] as string[],
+          deepQuoteFound: false,
           deepQuoteHasLiveOutdent: true,
+          fenceLineCount: 0,
           indentedFenceGhostCount: -1,
           totalGhostCount: -1,
         };
@@ -74,6 +76,7 @@ describe("Obsidian Live Preview heading outdent, deep quote & indented fence", (
       const deepQuoteLine = lines.find((el) =>
         el.textContent?.includes("Deeply nested blockquote line"),
       );
+      const deepQuoteFound = Boolean(deepQuoteLine);
       const deepQuoteHasLiveOutdent = Boolean(
         deepQuoteLine?.classList.contains("ul-outdent-live-prefix"),
       );
@@ -93,7 +96,9 @@ describe("Obsidian Live Preview heading outdent, deep quote & indented fence", (
       return {
         inLivePreview: true,
         headingLevels,
+        deepQuoteFound,
         deepQuoteHasLiveOutdent,
+        fenceLineCount: fenceLines.length,
         indentedFenceGhostCount,
         totalGhostCount,
       };
@@ -101,7 +106,9 @@ describe("Obsidian Live Preview heading outdent, deep quote & indented fence", (
 
     expect(result.inLivePreview).toBe(true);
     expect(result.headingLevels).toEqual(["#", "##", "###"]);
+    expect(result.deepQuoteFound).toBe(true);
     expect(result.deepQuoteHasLiveOutdent).toBe(false);
+    expect(result.fenceLineCount).toBeGreaterThan(0);
     expect(result.indentedFenceGhostCount).toBe(0);
     expect(result.totalGhostCount).toBe(0);
   });

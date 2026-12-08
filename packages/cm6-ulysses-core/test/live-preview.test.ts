@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EditorSelection, EditorState, RangeSetBuilder } from "@codemirror/state";
-import { Decoration, DecorationSet, EditorView, ViewPlugin } from "@codemirror/view";
+import {
+  Decoration,
+  DecorationSet,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+} from "@codemirror/view";
 import {
   collectHiddenInlineReplacements,
   createUlyssesExtension,
@@ -392,6 +398,115 @@ describe("PR-5 Live Preview shared scan, deep quotes, fence guard & outdent cach
       expect(
         view.contentDOM.querySelector(".ul-outdent-heading")?.getAttribute("style"),
       ).toBe("--ul-line-outdent: -3ch;");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("treats widget-replaced blockquote prefixes as hidden for outdent while skipping inline ghost widgets", () => {
+    class MockQuoteWidget extends WidgetType {
+      override toDOM(): HTMLElement {
+        const span = document.createElement("span");
+        span.className = "cm-blockquote-border";
+        return span;
+      }
+    }
+
+    const prefix = "> > > > > > > ";
+    const doc = `${prefix}Deep quote\nPlain line`;
+    const line2Start = doc.indexOf("Plain line");
+
+    const mockLivePreview = ViewPlugin.fromClass(
+      class {
+        decorations: DecorationSet;
+        constructor(view: EditorView) {
+          this.decorations = this.build(view);
+        }
+        update(u: { view: EditorView; docChanged: boolean; selectionSet: boolean }) {
+          if (u.docChanged || u.selectionSet) this.decorations = this.build(u.view);
+        }
+        build(view: EditorView) {
+          const b = new RangeSetBuilder<Decoration>();
+          const line1 = view.state.doc.line(1);
+          b.add(
+            line1.from,
+            line1.from + prefix.length,
+            Decoration.replace({ widget: new MockQuoteWidget() }),
+          );
+          return b.finish();
+        }
+      },
+      { decorations: (v) => v.decorations },
+    );
+
+    const bundle = createUlyssesExtension({
+      typewriter: { enabled: false },
+      baselineHighlight: { enabled: false },
+      hangingOutdent: { enabled: true, zeroJumpInlineSyntax: true },
+    });
+
+    const { view, cleanup } = createLivePreviewView(doc, line2Start, [
+      mockLivePreview,
+      bundle.extension,
+    ]);
+
+    try {
+      const hidden = collectHiddenInlineReplacements(view);
+      expect(hidden).toHaveLength(1);
+      expect(hidden[0]?.hasWidget).toBe(true);
+
+      const lineEls = view.contentDOM.querySelectorAll(".cm-line");
+      expect(lineEls[0]?.classList.contains("ul-outdent-live-prefix")).toBe(false);
+      expect(view.contentDOM.querySelectorAll(".ul-ghost-syntax").length).toBe(0);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("keeps inline ghost markers on lines starting with bold-italic ***prose*** while still skipping standalone *** HR", () => {
+    const doc = "***Important*** and **more**\n***\nPlain cursor line";
+    const line3Start = doc.indexOf("Plain cursor line");
+
+    const mockLivePreview = ViewPlugin.fromClass(
+      class {
+        decorations: DecorationSet;
+        constructor(view: EditorView) {
+          this.decorations = this.build(view);
+        }
+        update(u: { view: EditorView; docChanged: boolean; selectionSet: boolean }) {
+          if (u.docChanged || u.selectionSet) this.decorations = this.build(u.view);
+        }
+        build(view: EditorView) {
+          const b = new RangeSetBuilder<Decoration>();
+          const line1 = view.state.doc.line(1);
+          const boldOpen = line1.from + line1.text.indexOf("**more**");
+          const boldClose = boldOpen + 6;
+          b.add(boldOpen, boldOpen + 2, Decoration.replace({}));
+          b.add(boldClose, boldClose + 2, Decoration.replace({}));
+
+          const line2 = view.state.doc.line(2);
+          b.add(line2.from, line2.from + 2, Decoration.replace({}));
+          return b.finish();
+        }
+      },
+      { decorations: (v) => v.decorations },
+    );
+
+    const bundle = createUlyssesExtension({
+      typewriter: { enabled: false },
+      baselineHighlight: { enabled: false },
+      hangingOutdent: { enabled: true, zeroJumpInlineSyntax: true },
+    });
+
+    const { view, cleanup } = createLivePreviewView(doc, line3Start, [
+      mockLivePreview,
+      bundle.extension,
+    ]);
+
+    try {
+      const lineEls = view.contentDOM.querySelectorAll(".cm-line");
+      expect(lineEls[0]?.querySelectorAll(".ul-ghost-syntax").length).toBe(2);
+      expect(lineEls[1]?.querySelectorAll(".ul-ghost-syntax").length).toBe(0);
     } finally {
       cleanup();
     }

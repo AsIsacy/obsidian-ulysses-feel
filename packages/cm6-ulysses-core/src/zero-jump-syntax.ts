@@ -48,8 +48,10 @@ export function isReadingDecorationsFacet(view: EditorView): boolean {
 }
 
 /**
- * Read currently active inline hidden-syntax replacement ranges (`Decoration.replace({})`)
- * from official CodeMirror 6 `EditorView.decorations` across visible ranges.
+ * Read currently active non-block inline replacement ranges (both widget-less
+ * `Decoration.replace({})` and widget-backed `Decoration.replace({ widget })`,
+ * flagged via `hasWidget`) from official CodeMirror 6 `EditorView.decorations`
+ * across visible ranges.
  *
  * Results are shared across consumers within the same synchronous CM6 update pass
  * and cleared on the next microtask so subsequent cycles always observe fresh state.
@@ -130,7 +132,8 @@ export function collectHiddenInlineReplacements(
 }
 
 const INLINE_SYNTAX_DELIM_RE = /^(\*\*|\*|__|_|`+|~~|==)$/;
-const BLOCK_FENCE_OR_HR_RE = /^\s*(?:>\s*)*(?:\*\*\*|---|___|```|~~~)/;
+const BLOCK_FENCE_OR_HR_RE =
+  /^\s*(?:>\s*)*(?:(?:`{3,}|~{3,})|(?:\*{3,}|-{3,}|_{3,})\s*$)/;
 
 function classifyGhostSyntax(text: string): string {
   if (text.startsWith("`")) {

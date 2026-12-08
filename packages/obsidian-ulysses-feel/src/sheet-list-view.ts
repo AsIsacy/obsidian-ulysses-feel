@@ -192,8 +192,11 @@ export class UlyssesSheetListView extends ItemView {
         this.summaryCache.delete(oldPath);
         if (file instanceof TFolder) {
           this.evictFolderCache(oldPath);
+          const oldPrefix = `${oldPath}/`;
           if (this.selectedFolderPath === oldPath) {
             this.selectedFolderPath = file.path;
+          } else if (this.selectedFolderPath.startsWith(oldPrefix)) {
+            this.selectedFolderPath = `${file.path}/${this.selectedFolderPath.slice(oldPrefix.length)}`;
           }
           this.populateFolderDropdown();
           this.scheduleRender(120);
@@ -608,13 +611,47 @@ export class UlyssesSheetListView extends ItemView {
     const item = this.buildSheetItem(file, summary);
     const activePath = this.app.workspace.getActiveFile()?.path ?? null;
 
+    const racedCard = this.cardByPath.get(file.path);
+    if (racedCard) {
+      this.itemByPath.set(file.path, item);
+      this.populateCard(racedCard, item, activePath);
+      const oldIdx = this.orderedFiles.indexOf(file);
+      if (oldIdx >= 0 && oldIdx < this.renderedCount) {
+        const needsMoveUp =
+          oldIdx > 0 && file.stat.mtime > this.orderedFiles[oldIdx - 1]!.stat.mtime;
+        const needsMoveDown =
+          oldIdx + 1 < this.renderedCount &&
+          file.stat.mtime < this.orderedFiles[oldIdx + 1]!.stat.mtime;
+        if (needsMoveUp || needsMoveDown) {
+          this.orderedFiles.splice(oldIdx, 1);
+          let newIdx = 0;
+          while (
+            newIdx < this.renderedCount - 1 &&
+            this.orderedFiles[newIdx]!.stat.mtime >= file.stat.mtime
+          ) {
+            newIdx++;
+          }
+          this.orderedFiles.splice(newIdx, 0, file);
+          const refCard =
+            newIdx < this.renderedCount - 1
+              ? this.cardByPath.get(this.orderedFiles[newIdx + 1]!.path) ?? null
+              : null;
+          if (refCard !== racedCard) {
+            listEl.insertBefore(racedCard, refCard);
+          }
+        }
+      }
+      return;
+    }
+
     if (this.renderedCount === 0) {
       listEl.empty();
     }
 
-    const wasTracked = existingIdx >= 0;
-    if (existingIdx >= this.renderedCount) {
-      this.orderedFiles.splice(existingIdx, 1);
+    const currentIdx = this.orderedFiles.indexOf(file);
+    const wasTracked = currentIdx >= 0;
+    if (currentIdx >= this.renderedCount) {
+      this.orderedFiles.splice(currentIdx, 1);
     }
 
     let insertIdx = 0;
