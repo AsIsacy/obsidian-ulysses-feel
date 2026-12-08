@@ -4,7 +4,6 @@ import {
   Prec,
   StateEffect,
   StateField,
-  Transaction,
 } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
@@ -375,9 +374,5 @@ export function ghostAutoPairExtension(config: GhostAutoPairConfig): Extension {
         },
       ]),
     ),
-    // Ensure non-edit transactions that move cursor outside the paired range commit cleanly
-    EditorView.updateListener.of((update) => {
-      if (update.transactions.some((t: Transaction) => t.effects.length > 0)) return;
-    }),
   ];
 }

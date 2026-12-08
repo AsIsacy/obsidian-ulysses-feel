@@ -203,27 +203,6 @@ body.ulysses-feel-enabled.ulysses-feel-dim-inactive
   color: var(--text-normal);
 }
 
-.ul-settings-notice {
-  padding: 10px 12px;
-  margin-bottom: 14px;
-  border-radius: 6px;
-  border-left: 3px solid var(--text-warning, #e0a800);
-  background: var(--background-secondary);
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
-}
-
-.ul-settings-notice-action {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.ul-settings-notice-btn {
-  flex-shrink: 0;
-}
-
 /* --- 6. Ulysses Sheet List Sidebar Panel --- */
 .ul-sheet-list-root {
   display: flex;

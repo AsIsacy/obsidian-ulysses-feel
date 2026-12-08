@@ -7,6 +7,7 @@
     "build": "node esbuild.config.mjs production",
     "dev": "node esbuild.config.mjs",
     "lint": "eslint src/",
+    "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -23,7 +24,9 @@
     "eslint": "^9.39.5",
     "eslint-plugin-obsidianmd": "^0.6.0",
     "globals": "^17.14.0",
-    "obsidian": "latest",
-    "typescript-eslint": "^8.74.0"
+    "jsdom": "^26.1.0",
+    "obsidian": "^1.14.4",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^3.1.1"
   }
 }

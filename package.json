@@ -6,7 +6,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "lint": "./packages/obsidian-ulysses-feel/node_modules/.bin/eslint -c packages/obsidian-ulysses-feel/eslint.config.mjs manifest.json LICENSE packages/obsidian-ulysses-feel/src packages/cm6-ulysses-core/src",
-    "test": "pnpm --filter @writer/cm6-ulysses-core test",
+    "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "build:obsidian": "pnpm --filter @writer/cm6-ulysses-core build && pnpm --filter ulysses-feel build",
     "dev:obsidian": "pnpm --filter ulysses-feel dev"
