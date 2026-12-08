@@ -1,4 +1,5 @@
 import {
+  ChangeSet,
   ChangeSpec,
   EditorSelection,
   EditorState,
@@ -10,12 +11,13 @@ import { syntaxTree } from "@codemirror/language";
 import type { SmartEditingConfig } from "./types.js";
 import { isNestedSubEditor } from "./dom-guards.js";
 
-const FENCE_LINE_RE = /^\s*(```|~~~)/;
+const FENCE_OPEN_RE = /^\s*(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE_RE = /^\s*(`{3,}|~{3,})\s*$/;
 
 /**
  * Determine whether `pos` is inside a fenced or indented code block.
- * Uses Lezer syntaxTree first, with a fast line-based fence-parity fallback
- * so it remains 100% accurate even without markdown grammar or deep in huge docs.
+ * Uses Lezer syntaxTree first when a parsed Markdown tree covers `pos`,
+ * falling back to a CommonMark fence scan only when no Markdown tree is available.
  */
 export function isInsideCodeBlock(state: EditorState, pos: number): boolean {
   const tree = syntaxTree(state);
@@ -34,23 +36,37 @@ export function isInsideCodeBlock(state: EditorState, pos: number): boolean {
     node = node.parent;
   }
 
-  // Fast fallback: scan fence toggles up to current line
+  if (tree.length >= pos && tree.topNode.name === "Document") {
+    return false;
+  }
+
   const curLineNum = state.doc.lineAt(pos).number;
   let inFence = false;
   let fenceChar = "";
+  let fenceLen = 0;
   for (let ln = 1; ln <= curLineNum; ln++) {
     const text = state.doc.line(ln).text;
-    const m = FENCE_LINE_RE.exec(text);
-    if (m) {
-      const marker = m[1]!;
-      if (!inFence) {
+    if (!inFence) {
+      const openMatch = FENCE_OPEN_RE.exec(text);
+      if (openMatch) {
+        const marker = openMatch[1]!;
+        const info = openMatch[2] ?? "";
+        const char = marker[0]!;
+        if (char === "`" && info.includes("`")) continue;
         inFence = true;
-        fenceChar = marker[0]!;
-      } else if (marker[0] === fenceChar) {
-        // Closing fence line itself counts as code context if cursor is on it
-        if (ln === curLineNum) return true;
-        inFence = false;
-        fenceChar = "";
+        fenceChar = char;
+        fenceLen = marker.length;
+      }
+    } else {
+      const closeMatch = FENCE_CLOSE_RE.exec(text);
+      if (closeMatch) {
+        const marker = closeMatch[1]!;
+        if (marker[0] === fenceChar && marker.length >= fenceLen) {
+          if (ln === curLineNum) return true;
+          inFence = false;
+          fenceChar = "";
+          fenceLen = 0;
+        }
       }
     }
   }
@@ -146,30 +162,26 @@ export function smartBacktabCommand(
   ).number;
 
   const changes: ChangeSpec[] = [];
-  let firstRemoved = 0;
-  let totalRemoved = 0;
 
   for (let ln = startLine; ln <= endLine; ln++) {
     const line = state.doc.line(ln);
     const removeLen = computeOutdentLength(line.text, config.indentUnit);
     if (removeLen > 0) {
       changes.push({ from: line.from, to: line.from + removeLen });
-      if (ln === startLine) firstRemoved = removeLen;
-      totalRemoved += removeLen;
     }
   }
 
-  if (changes.length === 0) return true;
+  if (changes.length === 0) return false;
 
-  const firstLineFrom = state.doc.line(startLine).from;
-  const newFrom = Math.max(firstLineFrom, sel.from - firstRemoved);
-  const newTo = Math.max(newFrom, sel.to - totalRemoved);
+  const changeSet = ChangeSet.of(changes, state.doc.length);
+  const newAnchor = changeSet.mapPos(sel.anchor, 1);
+  const newHead = changeSet.mapPos(sel.head, 1);
 
   view.dispatch({
-    changes,
+    changes: changeSet,
     selection: sel.empty
-      ? EditorSelection.cursor(newFrom)
-      : EditorSelection.range(newFrom, newTo),
+      ? EditorSelection.cursor(newHead)
+      : EditorSelection.range(newAnchor, newHead),
     userEvent: "delete.dedent",
   });
   return true;
@@ -360,6 +372,37 @@ export function smartEnterCommand(
   return false;
 }
 
+function findNextOrderedNumberAtIndent(
+  state: EditorState,
+  beforeLineNumber: number,
+  targetIndent: string,
+): number {
+  for (let ln = beforeLineNumber - 1; ln >= 1; ln--) {
+    const text = state.doc.line(ln).text;
+    if (text.trim().length === 0) break;
+
+    const om = ORDERED_LIST_RE.exec(text);
+    if (om) {
+      const lineIndent = om[1]!;
+      if (lineIndent === targetIndent) {
+        return parseInt(om[2]!, 10) + 1;
+      }
+      if (lineIndent.length > targetIndent.length) {
+        continue;
+      }
+      break;
+    }
+
+    const wsMatch = /^(\s*)/.exec(text);
+    const wsLen = wsMatch ? wsMatch[1]!.length : 0;
+    if (wsLen > targetIndent.length) {
+      continue;
+    }
+    break;
+  }
+  return 1;
+}
+
 function exitOrOutdentEmptyListItem(
   view: EditorView,
   line: { from: number; to: number; number: number; text: string },
@@ -374,6 +417,41 @@ function exitOrOutdentEmptyListItem(
     // Nested empty list item: outdent one level
     const removeLen = computeOutdentLength(indent, config.indentUnit);
     if (removeLen > 0) {
+      const targetIndent = indent.slice(removeLen);
+      const olMatch = wasOrdered ? ORDERED_LIST_RE.exec(line.text) : null;
+
+      if (olMatch && config.autoRenumberOrderedLists) {
+        const oldNumStr = olMatch[2]!;
+        const nextNum = findNextOrderedNumberAtIndent(state, line.number, targetIndent);
+        const nextNumStr = String(nextNum);
+        const oldPrefixLen = indent.length + oldNumStr.length;
+        const newPrefix = `${targetIndent}${nextNumStr}`;
+
+        changes.push({
+          from: line.from,
+          to: line.from + oldPrefixLen,
+          insert: newPrefix,
+        });
+        changes.push(
+          ...buildOrderedListRenumberChanges(state, line.number, indent, 1),
+        );
+        changes.push(
+          ...buildOrderedListRenumberChanges(
+            state,
+            line.number,
+            targetIndent,
+            nextNum + 1,
+          ),
+        );
+
+        view.dispatch({
+          changes,
+          selection: EditorSelection.cursor(line.to + (newPrefix.length - oldPrefixLen)),
+          userEvent: "delete.dedent",
+        });
+        return true;
+      }
+
       changes.push({ from: line.from, to: line.from + removeLen });
       view.dispatch({
         changes,
@@ -410,6 +488,7 @@ export function smartHomeCommand(
   config: SmartEditingConfig,
 ): boolean {
   if (!config.enabled || !config.smartHome) return false;
+  if (isNestedSubEditor(view)) return false;
   const state = view.state;
   const sel = state.selection.main;
   const line = state.doc.lineAt(sel.head);
@@ -434,6 +513,15 @@ export function smartHomeCommand(
 
 const POTENTIAL_TAG_PREFIX_RE = /(?:^|\s)(?:-{1,3}|'{1,2}|`{1,2}|\+{1,2}|:{1,2}|\|{1,2}|>{1,2})$/;
 
+const SMART_PUNCTUATION_RAW_MAP: Record<string, string> = {
+  "—": "--",
+  "–": "--",
+  "“": '"',
+  "”": '"',
+  "‘": "'",
+  "’": "'",
+};
+
 /**
  * Guard against OS smart dash (`--` -> `—`) and smart quotes (`''` -> `”`) inside code blocks
  * or when typing potential markdown syntax triggers.
@@ -443,35 +531,26 @@ function potentialMarkupGuardHandler(config: SmartEditingConfig): Extension {
 
   return EditorView.domEventHandlers({
     beforeinput(event, view) {
-      if (view.composing) return false;
+      if (view.composing || isNestedSubEditor(view)) return false;
       const data = event.data;
       if (!data) return false;
 
+      const replacement = SMART_PUNCTUATION_RAW_MAP[data];
+      if (!replacement) return false;
+
+      const sel = view.state.selection.main;
+      const line = view.state.doc.lineAt(sel.from);
+      const before = line.text.slice(0, sel.from - line.from);
+
+      const isSmartDashReplacement =
+        event.inputType === "insertText" && data === "—" && before.endsWith("-");
       const isSmartReplacement =
-        event.inputType === "insertReplacementText" ||
-        (event.inputType === "insertText" && (data === "—" || data === "–" || data === "”" || data === "“" || data === "’" || data === "‘"));
+        event.inputType === "insertReplacementText" || isSmartDashReplacement;
 
       if (!isSmartReplacement) return false;
 
-      const sel = view.state.selection.main;
-      const inCode = isInsideCodeBlock(view.state, sel.from);
-      const line = view.state.doc.lineAt(sel.from);
-      const before = line.text.slice(0, sel.from - line.from);
       const nearTagPrefix = POTENTIAL_TAG_PREFIX_RE.test(before);
-
-      if (!inCode && !nearTagPrefix) return false;
-
-      // Map smart punctuation back to raw ASCII
-      const rawMap: Record<string, string> = {
-        "—": "--",
-        "–": "--",
-        "“": '"',
-        "”": '"',
-        "‘": "'",
-        "’": "'",
-      };
-      const replacement = rawMap[data];
-      if (!replacement) return false;
+      if (!nearTagPrefix && !isInsideCodeBlock(view.state, sel.from)) return false;
 
       event.preventDefault();
       // If macOS tried to replace a preceding '-' with '—', replace only the triggered span
@@ -527,7 +606,7 @@ export function smartEditingExtension(config: SmartEditingConfig): Extension {
           shift: (view) => smartHomeCommand(view, true, config),
         },
         {
-          key: "Mod-ArrowLeft",
+          mac: "Cmd-ArrowLeft",
           run: (view) => smartHomeCommand(view, false, config),
           shift: (view) => smartHomeCommand(view, true, config),
         },
