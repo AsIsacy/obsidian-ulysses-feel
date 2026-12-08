@@ -5,4 +5,5 @@ dist/
 /main.js.map
 packages/obsidian-ulysses-feel/main.js
 packages/obsidian-ulysses-feel/main.js.map
+.obsidian-cache/
 .DS_Store
