@@ -538,4 +538,90 @@ describe("UlyssesSheetListView scaling, sync, folder hygiene, and cancellation",
 
     await h.view.onClose();
   });
+
+  it("preserves nested selectedFolderPath when an ancestor folder is renamed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const h = createHarness();
+    const projects = h.ensureFolder("Projects");
+    const sub = h.ensureFolder("Projects/Specs");
+    h.addFile("Projects/Specs/note.md", "# Spec Note");
+
+    await h.view.onOpen();
+
+    const select = h.view.containerEl.querySelector<HTMLSelectElement>(
+      ".ul-sheet-folder-select",
+    )!;
+    select.value = "Projects/Specs";
+    select.dispatchEvent(new Event("change"));
+    await vi.advanceTimersByTimeAsync(10);
+
+    h.folders.delete("Projects");
+    h.folders.delete("Projects/Specs");
+    projects.path = "Archive";
+    projects.name = "Archive";
+    sub.path = "Archive/Specs";
+    h.folders.set("Archive", projects);
+    h.folders.set("Archive/Specs", sub);
+
+    h.vaultEvents.emit("rename", projects, "Projects");
+
+    expect(select.value).toBe("Archive/Specs");
+    await h.view.onClose();
+  });
+
+  it("does not duplicate a tail card if scroll batching renders it while modify awaits getSummary", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const h = createHarness();
+    const baseTime = Date.now() - 1_000_000;
+    const files: TFile[] = [];
+    for (let i = 0; i < 100; i++) {
+      files.push(
+        h.addFile(`Note-${String(i).padStart(3, "0")}.md`, `# Note ${i}`, {
+          mtime: baseTime + i * 1000,
+          ctime: baseTime + i * 1000,
+        }),
+      );
+    }
+
+    await h.view.onOpen();
+    const listEl = h.view.containerEl.querySelector<HTMLElement>(".ul-sheet-cards")!;
+    expect(listEl.querySelectorAll(".ul-sheet-card").length).toBe(80);
+
+    const tailFile = files[5]!;
+    let releaseTailRead: ((text: string) => void) | null = null;
+    h.cachedReadSpy.mockImplementation((file: TFile) => {
+      if (file.path === tailFile.path && releaseTailRead === null) {
+        return new Promise<string>((resolve) => {
+          releaseTailRead = resolve;
+        });
+      }
+      return Promise.resolve(h.contents.get(file.path) ?? "");
+    });
+
+    h.contents.set(tailFile.path, "# Raced Tail Title");
+    tailFile.stat.mtime = Date.now() + 50_000;
+    h.vaultEvents.emit("modify", tailFile);
+    await vi.advanceTimersByTimeAsync(300);
+
+    Object.defineProperty(listEl, "scrollHeight", { value: 2000, configurable: true });
+    Object.defineProperty(listEl, "clientHeight", { value: 600, configurable: true });
+    Object.defineProperty(listEl, "scrollTop", { value: 1350, configurable: true });
+    listEl.dispatchEvent(new Event("scroll"));
+    for (let tick = 0; tick < 20; tick++) {
+      await Promise.resolve();
+    }
+
+    releaseTailRead?.("# Raced Tail Title");
+    for (let tick = 0; tick < 20; tick++) {
+      await Promise.resolve();
+    }
+
+    const matchingCards = listEl.querySelectorAll(
+      `.ul-sheet-card[data-path="${tailFile.path}"]`,
+    );
+    expect(matchingCards.length).toBe(1);
+    expect((listEl.children[0] as HTMLElement).dataset.path).toBe(tailFile.path);
+
+    await h.view.onClose();
+  });
 });
