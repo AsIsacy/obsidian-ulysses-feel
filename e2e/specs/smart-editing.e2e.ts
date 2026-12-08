@@ -66,7 +66,7 @@ describe("Smart Editing in Obsidian Live Preview", () => {
   it("does not swallow Shift+Tab on an unindented line", async () => {
     await openLivePreviewNote("smart-editing-backtab.md", "Unindented line");
 
-    await browser.executeObsidian(({ app, obsidian }) => {
+    await browser.executeObsidian(({ app, obsidian, require: obsRequire }) => {
       const view = app.workspace.getActiveViewOfType(obsidian.MarkdownView);
       if (!view) throw new Error("Missing active MarkdownView");
 
@@ -84,50 +84,37 @@ describe("Smart Editing in Obsidian Live Preview", () => {
       }
       interface CmViewModule {
         keymap: {
-          of: (bindings: Array<{ key: string; run: () => boolean }>) => unknown;
+          of: (bindings: Array<{ key: string; run?: () => boolean }>) => unknown;
         };
       }
 
       const globalWin = window as unknown as {
-        require?: (id: string) => unknown;
-        __ulyssesBacktabProbe?: {
-          downstreamHandled: boolean;
-          cleanup: () => void;
-        };
+        __ulyssesBacktabHandled?: boolean;
+        __ulyssesBacktabCleanup?: () => void;
       };
 
       const cm = (view.editor as unknown as { cm?: CmEditorLike }).cm;
-      const cmState = globalWin.require?.("@codemirror/state") as CmStateModule | undefined;
-      const cmView = globalWin.require?.("@codemirror/view") as CmViewModule | undefined;
+      const cmState = obsRequire("@codemirror/state") as CmStateModule;
+      const cmView = obsRequire("@codemirror/view") as CmViewModule;
 
-      const probe = {
-        downstreamHandled: false,
-        cleanup: () => {},
-      };
-
+      globalWin.__ulyssesBacktabHandled = false;
       if (cm && cmState && cmView) {
         const compartment = new cmState.Compartment();
+        const binding: { key: string; run?: () => boolean } = { key: "Shift-Tab" };
+        binding.run = () => {
+          globalWin.__ulyssesBacktabHandled = true;
+          return true;
+        };
         cm.dispatch({
           effects: cmState.StateEffect.appendConfig.of(
-            compartment.of(
-              cmView.keymap.of([
-                {
-                  key: "Shift-Tab",
-                  run: () => {
-                    probe.downstreamHandled = true;
-                    return true;
-                  },
-                },
-              ]),
-            ),
+            compartment.of(cmView.keymap.of([binding])),
           ),
         });
-        probe.cleanup = () => {
+        globalWin.__ulyssesBacktabCleanup = () => {
           cm.dispatch({ effects: compartment.reconfigure([]) });
         };
       }
 
-      globalWin.__ulyssesBacktabProbe = probe;
       view.editor.setCursor({ line: 0, ch: 5 });
       view.editor.focus();
     });
@@ -139,15 +126,13 @@ describe("Smart Editing in Obsidian Live Preview", () => {
       if (!view) throw new Error("Missing active MarkdownView");
 
       const globalWin = window as unknown as {
-        __ulyssesBacktabProbe?: {
-          downstreamHandled: boolean;
-          cleanup: () => void;
-        };
+        __ulyssesBacktabHandled?: boolean;
+        __ulyssesBacktabCleanup?: () => void;
       };
-      const probe = globalWin.__ulyssesBacktabProbe;
-      const downstreamHandled = Boolean(probe?.downstreamHandled);
-      probe?.cleanup();
-      delete globalWin.__ulyssesBacktabProbe;
+      const downstreamHandled = Boolean(globalWin.__ulyssesBacktabHandled);
+      globalWin.__ulyssesBacktabCleanup?.();
+      delete globalWin.__ulyssesBacktabHandled;
+      delete globalWin.__ulyssesBacktabCleanup;
 
       return {
         downstreamHandled,
