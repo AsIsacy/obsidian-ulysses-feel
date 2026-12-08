@@ -20,6 +20,8 @@ export class TitlelessSheetManager {
   private internalRenameTargets = new Set<string>();
   /** Debounced rename timers keyed by file path */
   private pendingTimers = new Map<string, number>();
+  /** Per-file in-flight lock preventing overlapping concurrent renames */
+  private inFlightRenames = new Set<string>();
   /** Track previously active file so we can flush pending rename cleanly when switching notes */
   private lastActiveFilePath: string | null = null;
 
@@ -157,6 +159,19 @@ export class TitlelessSheetManager {
       return;
     }
 
+    await this.syncFileFromFirstLine(file);
+  }
+
+  /**
+   * One-shot manual command to sync a specific note's filename from its first body line
+   * without opening it or changing the active tab.
+   */
+  async syncFileFromFirstLine(file: TFile): Promise<void> {
+    if (file.extension !== "md") {
+      new Notice(t("noticeNoActiveNote"));
+      return;
+    }
+
     const renamed = await this.syncFileFilename(file, true);
     if (renamed) {
       new Notice(`${t("noticeRenamedTo")} "${renamed}"`);
@@ -172,6 +187,7 @@ export class TitlelessSheetManager {
     this.pendingTimers.clear();
     this.managedPaths.clear();
     this.internalRenameTargets.clear();
+    this.inFlightRenames.clear();
   }
 
   private scheduleRename(filePath: string): void {
@@ -214,36 +230,68 @@ export class TitlelessSheetManager {
       return null;
     }
 
-    const content = await this.app.vault.cachedRead(file);
-    const summary = extractSheetSummary(content, {
-      maxTitleLength: this.plugin.settings.autoTitleMaxLength,
-    });
-    if (summary.isEmpty) return null;
-
-    const desiredBase = sanitizeFilenameFromTitle(
-      summary.title,
-      this.plugin.settings.autoTitleMaxLength,
-    );
-    if (!desiredBase || desiredBase === file.basename) {
+    const lockPath = file.path;
+    if (this.inFlightRenames.has(lockPath)) {
       return null;
     }
+    this.inFlightRenames.add(lockPath);
 
-    const parent = file.parent ?? this.app.vault.getRoot();
-    const newPath = this.resolveUniquePath(parent, desiredBase, file.path);
-    if (newPath === file.path) return null;
-
-    // Mark target path as internal so vault.on("rename") knows this wasn't a manual user rename
-    if (this.managedPaths.has(file.path)) {
-      this.internalRenameTargets.add(newPath);
-    }
-
+    let markedTargetPath: string | null = null;
     try {
+      const content = await this.readFreshContent(file);
+      const summary = extractSheetSummary(content, {
+        maxTitleLength: this.plugin.settings.autoTitleMaxLength,
+      });
+      if (summary.isEmpty) return null;
+
+      const desiredBase = sanitizeFilenameFromTitle(
+        summary.title,
+        this.plugin.settings.autoTitleMaxLength,
+      );
+      if (!desiredBase || desiredBase === file.basename) {
+        return null;
+      }
+
+      const parent = file.parent ?? this.app.vault.getRoot();
+      const newPath = this.resolveUniquePath(parent, desiredBase, file.path);
+      if (newPath === file.path) return null;
+
+      // Mark target path as internal so vault.on("rename") knows this wasn't a manual user rename
+      if (this.managedPaths.has(file.path)) {
+        this.internalRenameTargets.add(newPath);
+        markedTargetPath = newPath;
+      }
+
       await this.app.fileManager.renameFile(file, newPath);
-      return desiredBase;
+      return basenameFromPath(newPath);
     } catch {
-      this.internalRenameTargets.delete(newPath);
+      if (markedTargetPath) {
+        this.internalRenameTargets.delete(markedTargetPath);
+      }
       return null;
+    } finally {
+      this.inFlightRenames.delete(lockPath);
     }
+  }
+
+  private async readFreshContent(file: TFile): Promise<string> {
+    const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (activeView?.file?.path === file.path && activeView.editor) {
+      return activeView.editor.getValue();
+    }
+
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      const view = leaf.view;
+      if (
+        view instanceof MarkdownView &&
+        view.file?.path === file.path &&
+        view.editor
+      ) {
+        return view.editor.getValue();
+      }
+    }
+
+    return this.app.vault.read(file);
   }
 
   private resolveUniquePath(
@@ -272,4 +320,9 @@ export class TitlelessSheetManager {
 
     return normalizePath(`${prefix}${desiredBasename} ${Date.now()}.md`);
   }
+}
+
+function basenameFromPath(filePath: string): string {
+  const filename = filePath.split("/").pop() ?? filePath;
+  return filename.endsWith(".md") ? filename.slice(0, -3) : filename;
 }

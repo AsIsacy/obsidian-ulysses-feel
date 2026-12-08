@@ -140,12 +140,14 @@ export function extractSheetSummary(
   };
 }
 
+const WINDOWS_RESERVED_BASENAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
 /**
  * Sanitize an extracted title string into a safe cross-platform / Obsidian / iCloud filename
  * (without `.md` extension).
  */
 export function sanitizeFilenameFromTitle(title: string, maxLength = 42): string {
-  if (!title) return "";
+  if (!title || maxLength <= 0) return "";
 
   // Remove Obsidian-forbidden and OS-forbidden filename characters: \ / : * ? " < > | # ^ [ ]
   let cleaned = stripControlChars(title)
@@ -157,7 +159,36 @@ export function sanitizeFilenameFromTitle(title: string, maxLength = 42): string
   cleaned = cleaned.replace(/^[.\s-]+|[.\s]+$/g, "").trim();
   if (!cleaned) return "";
 
-  return truncateCodePoints(cleaned, maxLength).trim().replace(/[.\s]+$/g, "");
+  const truncated = truncateCodePoints(cleaned, maxLength).trim().replace(/[.\s]+$/g, "");
+  if (!truncated) return "";
+
+  return guardWindowsReservedName(truncated, maxLength);
+}
+
+function guardWindowsReservedName(name: string, maxLength: number): string {
+  const dotIdx = name.indexOf(".");
+  const stem = (dotIdx === -1 ? name : name.slice(0, dotIdx)).trim();
+  if (!WINDOWS_RESERVED_BASENAME_RE.test(stem)) {
+    return name;
+  }
+
+  const rest = dotIdx === -1 ? "" : name.slice(dotIdx);
+  const candidates = [`${stem} note${rest}`, `${stem}_${rest}`, `_${name}`];
+  for (const candidate of candidates) {
+    const clipped = truncateCodePoints(candidate, maxLength)
+      .trim()
+      .replace(/[.\s]+$/g, "");
+    if (!clipped) continue;
+    const clippedDot = clipped.indexOf(".");
+    const clippedStem = (
+      clippedDot === -1 ? clipped : clipped.slice(0, clippedDot)
+    ).trim();
+    if (!WINDOWS_RESERVED_BASENAME_RE.test(clippedStem)) {
+      return clipped;
+    }
+  }
+
+  return "_";
 }
 
 const UNTITLED_BASENAME_RE =
