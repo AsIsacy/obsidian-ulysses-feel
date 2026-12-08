@@ -11,6 +11,7 @@ import {
   DEFAULT_SETTINGS,
   UlyssesFeelSettingTab,
   UlyssesFeelSettings,
+  sanitizeSettings,
 } from "./settings.js";
 import { TitlelessSheetManager } from "./titleless-sheets.js";
 import {
@@ -29,10 +30,34 @@ const TYPEWRITER_CYCLE: TypewriterScrollMode[] = [
 
 const FOCUS_CYCLE: FocusModeKind[] = ["off", "line", "sentence", "paragraph"];
 
+const BODY_CLASSES = [
+  "ulysses-feel-enabled",
+  "ulysses-feel-typography",
+  "ulysses-feel-xheight",
+  "ulysses-feel-heading-scale",
+  "ulysses-feel-cjk-spacing",
+  "ulysses-feel-outdent",
+  "ulysses-feel-dim-inactive",
+  "ulysses-feel-hide-inline-title",
+  "ulysses-feel-hide-scrollbars",
+  "ulysses-feel-hide-collapsed-ribbon",
+  "ulysses-feel-left-collapsed",
+  "ulysses-feel-distraction-free",
+] as const;
+
+const BODY_CSS_VARS = [
+  "--ul-measure-ch",
+  "--ul-prose-line-height",
+  "--ul-code-line-height",
+  "--ul-outdent-width",
+  "--ul-inactive-pane-opacity",
+] as const;
+
 export default class UlyssesFeelPlugin extends Plugin {
   override settings: UlyssesFeelSettings = { ...DEFAULT_SETTINGS };
   private editorExtensions: Extension[] = [];
   private statusBarEl: HTMLElement | null = null;
+  private trackedDocuments = new Set<Document>();
   titlelessSheets!: TitlelessSheetManager;
 
   override async onload(): Promise<void> {
@@ -59,7 +84,23 @@ export default class UlyssesFeelPlugin extends Plugin {
     });
 
     this.applyBodyStyling();
-    this.app.workspace.onLayoutReady(() => this.syncLeftRibbonState());
+    this.app.workspace.onLayoutReady(() => this.applyBodyStyling());
+    this.registerEvent(
+      this.app.workspace.on("window-open", (_workspaceWindow, win) => {
+        if (win?.document) {
+          this.trackedDocuments.add(win.document);
+          this.applyBodyStylingToDocument(win.document);
+        }
+      }),
+    );
+    this.registerEvent(
+      this.app.workspace.on("window-close", (_workspaceWindow, win) => {
+        if (win?.document) {
+          this.clearBodyStylingFromDocument(win.document);
+          this.trackedDocuments.delete(win.document);
+        }
+      }),
+    );
     this.registerEvent(
       this.app.workspace.on("layout-change", () => this.syncLeftRibbonState()),
     );
@@ -73,33 +114,15 @@ export default class UlyssesFeelPlugin extends Plugin {
 
   override onunload(): void {
     this.titlelessSheets?.dispose();
-    // Strictly remove all body classes and custom CSS variables for 100% clean uninstall
-    const cls = activeDocument.body.classList;
-    cls.remove(
-      "ulysses-feel-enabled",
-      "ulysses-feel-typography",
-      "ulysses-feel-xheight",
-      "ulysses-feel-heading-scale",
-      "ulysses-feel-cjk-spacing",
-      "ulysses-feel-outdent",
-      "ulysses-feel-dim-inactive",
-      "ulysses-feel-hide-inline-title",
-      "ulysses-feel-hide-scrollbars",
-      "ulysses-feel-hide-collapsed-ribbon",
-      "ulysses-feel-left-collapsed",
-      "ulysses-feel-distraction-free",
-    );
-    const style = activeDocument.body.style;
-    style.removeProperty("--ul-measure-ch");
-    style.removeProperty("--ul-prose-line-height");
-    style.removeProperty("--ul-code-line-height");
-    style.removeProperty("--ul-outdent-width");
-    style.removeProperty("--ul-inactive-pane-opacity");
+    // Strictly remove all body classes and custom CSS variables from every open window
+    for (const doc of this.getOpenDocuments()) {
+      this.clearBodyStylingFromDocument(doc);
+    }
+    this.trackedDocuments.clear();
   }
 
   async loadSettings(): Promise<void> {
-    const saved = (await this.loadData()) as Partial<UlyssesFeelSettings> | null;
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved ?? {});
+    this.settings = sanitizeSettings(await this.loadData());
   }
 
   async saveAndApply(): Promise<void> {
@@ -204,9 +227,32 @@ export default class UlyssesFeelPlugin extends Plugin {
     this.app.workspace.updateOptions();
   }
 
+  private getOpenDocuments(): Set<Document> {
+    const docs = new Set<Document>([document, ...this.trackedDocuments]);
+    if (typeof activeDocument !== "undefined") {
+      docs.add(activeDocument);
+    }
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      const ownerDoc = leaf.view?.containerEl?.ownerDocument;
+      if (ownerDoc) {
+        docs.add(ownerDoc);
+      }
+    });
+    return docs;
+  }
+
   private applyBodyStyling(): void {
+    for (const doc of this.getOpenDocuments()) {
+      this.applyBodyStylingToDocument(doc);
+    }
+  }
+
+  private applyBodyStylingToDocument(doc: Document): void {
+    const body = doc.body;
+    if (!body) return;
+
     const s = this.settings;
-    const cls = activeDocument.body.classList;
+    const cls = body.classList;
     cls.add("ulysses-feel-enabled");
     cls.toggle("ulysses-feel-typography", s.typographyEnabled);
     cls.toggle("ulysses-feel-xheight", s.typographyEnabled && s.normalizeXHeight);
@@ -218,14 +264,20 @@ export default class UlyssesFeelPlugin extends Plugin {
     cls.toggle("ulysses-feel-hide-scrollbars", s.hideScrollbars);
     cls.toggle("ulysses-feel-hide-collapsed-ribbon", s.hideRibbonWhenCollapsed);
     cls.toggle("ulysses-feel-distraction-free", s.distractionFreeCanvas);
-    this.syncLeftRibbonState();
+    const collapsed = this.app.workspace.leftSplit?.collapsed === true;
+    cls.toggle(
+      "ulysses-feel-left-collapsed",
+      s.hideRibbonWhenCollapsed && collapsed,
+    );
 
-    const style = activeDocument.body.style;
+    const style = body.style;
     // Use root-relative `rch` (CSS Values 4, measuring against root character width)
     // instead of element-relative `ch`, so H1–H6 headings with different font sizes/weights
     // never compute different line widths or staircase under `margin: auto` centering!
+    const cssApi =
+      doc.defaultView?.CSS ?? (typeof CSS !== "undefined" ? CSS : undefined);
     const measureVal =
-      typeof CSS !== "undefined" && CSS.supports("width", "1rch")
+      cssApi && typeof cssApi.supports === "function" && cssApi.supports("width", "1rch")
         ? `${s.measureCh}rch`
         : `${(s.measureCh * 0.6).toFixed(2)}rem`;
     style.setProperty("--ul-measure-ch", measureVal);
@@ -235,12 +287,22 @@ export default class UlyssesFeelPlugin extends Plugin {
     style.setProperty("--ul-inactive-pane-opacity", String(s.inactivePaneOpacity));
   }
 
+  private clearBodyStylingFromDocument(doc: Document): void {
+    const body = doc.body;
+    if (!body) return;
+
+    body.classList.remove(...BODY_CLASSES);
+    for (const prop of BODY_CSS_VARS) {
+      body.style.removeProperty(prop);
+    }
+  }
+
   private syncLeftRibbonState(): void {
     const collapsed = this.app.workspace.leftSplit?.collapsed === true;
-    activeDocument.body.classList.toggle(
-      "ulysses-feel-left-collapsed",
-      this.settings.hideRibbonWhenCollapsed && collapsed,
-    );
+    const hideCollapsed = this.settings.hideRibbonWhenCollapsed && collapsed;
+    for (const doc of this.getOpenDocuments()) {
+      doc.body?.classList.toggle("ulysses-feel-left-collapsed", hideCollapsed);
+    }
   }
 
   private setupStatusBar(): void {

@@ -57,6 +57,28 @@ export class TFile extends TAbstractFile {
   }
 }
 
+function attachObsidianDomHelpers(el: HTMLElement): HTMLElement {
+  const patched = el as HTMLElement & {
+    addClass: (...classes: string[]) => void;
+    removeClass: (...classes: string[]) => void;
+    toggleClass: (cls: string, force?: boolean) => void;
+    setText: (text: string) => void;
+  };
+  patched.addClass = (...classes: string[]) => {
+    el.classList.add(...classes);
+  };
+  patched.removeClass = (...classes: string[]) => {
+    el.classList.remove(...classes);
+  };
+  patched.toggleClass = (cls: string, force?: boolean) => {
+    el.classList.toggle(cls, force);
+  };
+  patched.setText = (text: string) => {
+    el.textContent = text;
+  };
+  return patched;
+}
+
 export class Plugin {
   app: unknown;
   manifest: unknown;
@@ -67,6 +89,8 @@ export class Plugin {
     this.manifest = manifest;
   }
 
+  onload(): void | Promise<void> {}
+  onunload(): void {}
   async loadData(): Promise<unknown> {
     return null;
   }
@@ -76,10 +100,10 @@ export class Plugin {
   registerEvent(_ref: unknown): void {}
   registerDomEvent(_el: EventTarget, _type: string, _cb: EventListener): void {}
   addRibbonIcon(_icon: string, _title: string, _cb: () => void): HTMLElement {
-    return document.createElement("div");
+    return attachObsidianDomHelpers(document.createElement("div"));
   }
   addStatusBarItem(): HTMLElement {
-    return document.createElement("div");
+    return attachObsidianDomHelpers(document.createElement("div"));
   }
   addCommand(_cmd: unknown): void {}
   addSettingTab(_tab: unknown): void {}
@@ -87,10 +111,27 @@ export class Plugin {
 
 export class PluginSettingTab {
   containerEl: HTMLElement = document.createElement("div");
+  settingItems: unknown[] = [];
+  updateCalls = 0;
+  refreshDomStateCalls = 0;
   constructor(
     public app: unknown,
     public plugin: unknown,
   ) {}
+  getSettingDefinitions(): unknown[] {
+    return [];
+  }
+  getControlValue(_key: string): unknown {
+    return undefined;
+  }
+  setControlValue(_key: string, _value: unknown): void | Promise<void> {}
+  update(): void {
+    this.updateCalls += 1;
+    this.settingItems = this.getSettingDefinitions();
+  }
+  refreshDomState(): void {
+    this.refreshDomStateCalls += 1;
+  }
   display(): void {}
 }
 
